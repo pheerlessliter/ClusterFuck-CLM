@@ -188,7 +188,7 @@ export function Inventory() {
                 <td data-label="Name">
                   <Link to={`/certificates/${c.id}`}>{c.name}</Link>
                   <small>
-                    {[c.keyType, c.reported && "Reported by a platform"].filter(Boolean).join(", ")}
+                    {[c.keyType, c.reported && (c.serial ? "Found in public logs" : "Reported by a platform")].filter(Boolean).join(", ")}
                     {c.dnsNames.length > 1 && `, ${c.dnsNames.length} names`}
                   </small>
                 </td>
@@ -343,13 +343,21 @@ export function CertificatePage() {
           )}
           {reported.map((s) => (
             <p key={s.integration} className="muted">
-              Listed in {s.integration}, last seen there {fromNow(s.lastSeen)}
+              {s.source === "log"
+                ? `Found in the public logs by ${s.integration}, first on ${formatDate(s.firstSeen)}`
+                : `Listed in ${s.integration}, last seen there ${fromNow(s.lastSeen)}`}
             </p>
           ))}
           {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
         </section>
         <section>
-          {c.reported ? (
+          {c.reported && c.serial ? (
+            <p className="empty">
+              The public logs only have the precertificate, which a CA logs just before it issues the certificate. So the
+              fingerprint and the file are not known. If the certificate comes in from a CA, an import or a hostname
+              check, they are added here.
+            </p>
+          ) : c.reported ? (
             <p className="empty">
               The platform describes this certificate but does not share it.{" "}
               <Link to={`/locations/platforms?q=${encodeURIComponent(c.name)}`}>See its renewal there</Link>. If the same
@@ -374,7 +382,7 @@ export function CertificatePage() {
             )}
             <dt>Issuer</dt>
             <dd>{c.issuer || "Not known"}</dd>
-            {!c.reported && (
+            {(!c.reported || c.serial) && (
               <>
                 <dt>Subject</dt>
                 <dd>{detail.data.subject || "Empty"}</dd>
@@ -386,10 +394,14 @@ export function CertificatePage() {
                 .filter(Boolean)
                 .join(", ") || "Not known"}
             </dd>
-            {!c.reported && (
+            {c.serial && (
               <>
                 <dt>Serial</dt>
                 <dd className="code">{c.serial}</dd>
+              </>
+            )}
+            {!c.reported && (
+              <>
                 <dt>SHA-256</dt>
                 <dd className="code">{c.sha256}</dd>
               </>

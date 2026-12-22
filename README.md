@@ -5,7 +5,8 @@ certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
 teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
-Cloudflare, Netlify, AWS, NS1 and Palo Alto Networks integrations. It can request and
+Cloudflare, Netlify, AWS, NS1 and Palo Alto Networks integrations, and a watch on the
+public Certificate Transparency logs. It can request and
 renew certificates from HydrantID, DigiCert and Let's Encrypt, and install the renewed
 ones on Akamai and on Palo Alto Networks firewalls. Everything else is read-only.
 
@@ -79,11 +80,15 @@ and `data`, which holds the master key.
 | Cloudflare SSL/TLS | Its own certificates and the ones you uploaded: what each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
 | Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
+| Certificate Transparency | Every public certificate that any CA issued for the domains you list, even if nobody told you about it |
 | IBM NS1 Connect, Cloudflare DNS | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. The form lists the
-permissions that each one needs. Each one syncs every hour,
-and adds to the same records that scans and imports use. Certificates that
+permissions that each one needs, and sets how often it syncs: anything from every 5
+minutes to every 30 days, or the default of every hour (every 6 hours for Certificate Transparency). Between syncs, a stuck renewal
+or a new certificate there does not show here, so keep the platforms that serve your
+certificates frequent. A failed sync is tried again after 10 minutes at most. Each one
+adds to the same records that scans and imports use. Certificates that
 ended more than 30 days before they were first seen are left out. Disconnecting
 a system deletes its credentials and keeps the certificates it found.
 
@@ -170,6 +175,27 @@ Attempts that Cloudflare gave up on are shown, but do not count as a problem if 
 certificates in the zone cover the same names. For Cloudflare DNS, a token with Zone Read
 is enough, unless you want it to write validation records too: that needs DNS Edit. For Netlify, create a personal access token. Netlify has no read-only
 tokens, so use a user with as little access as possible.
+
+For Certificate Transparency, enter the domains you care about, one on each line. Their
+subdomains are included. CAs record every certificate that browsers should trust in public
+logs, so this finds the ones that no other integration knows. It needs no account. The logs
+themselves cannot be searched, so this uses the [Cert Spotter](https://sslmate.com/ct_search_api/)
+service of SSLMate, which gets to see your list of domains.
+
+- **It pairs up with everything else.** A certificate that is also in a connected CA, on a
+  platform or behind a hostname is one record. Often the logs only have its precertificate,
+  which has another fingerprint, so those are matched by serial number, public key and end.
+  Until the certificate itself is found, such a record has no fingerprint and no PEM file.
+- **It shows what was issued, not what is in use.** So a certificate that only the logs know
+  raises no alert when it ends, unless a team owns it.
+- **Searches are limited.** Without an API key, Cert Spotter allows only a few domains per
+  hour. If the limit is reached, the integration says so and goes on by itself
+  later. Each round only reads what is new. With a key, the limit depends on your plan.
+- Private CAs do not log their certificates. Those that had already ended are left out, and a
+  certificate that is revoked after it was found here is not noticed this way.
+
+Removing a domain from the list, or disconnecting, also removes the certificates that nothing
+else knows and no team owns.
 
 ## Requests and renewals
 
@@ -323,7 +349,7 @@ After a move, the new CA also does the later renewals. Alerts show a batch as on
 ## Alerts
 
 An admin adds Slack or any other webhook on the Integrations page. Every five
-minutes, each one gets a single message with what is new, what got worse, and what
+minutes, or as often as you set, each one gets a single message with what is new, what got worse, and what
 is no longer a problem. It gets nothing when nothing changed.
 
 | What | When |
@@ -333,7 +359,7 @@ is no longer a problem. It gets nothing when nothing changed.
 | Renewals from here | When one fails, needs approval or a go-ahead, or waits for the CA or a platform for more than a day |
 | Domain validations | On the same days as certificates |
 | Hostnames | When the certificate served is wrong, or two checks in a row cannot connect |
-| Integrations | After 6 hours without a complete sync |
+| Integrations | When a problem with syncing lasts for 6 hours |
 
 Certificates that nothing uses, or that have been replaced, are left out. Set
 `CLM_PUBLIC_URL` to get links in the messages.
@@ -401,7 +427,7 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_OIDC_NAME` | `single sign-on` | Name on the sign-in button, such as `Okta` |
 | `CLM_OIDC_SCOPES` | `openid profile email groups` | What to ask the provider for |
 | `CLM_OIDC_GROUPS_CLAIM` | `groups` | Claim that lists the person's groups |
-| `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration |
+| `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration that has no interval of its own. For Certificate Transparency it is at least 6 hours |
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |

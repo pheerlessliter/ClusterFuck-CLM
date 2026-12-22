@@ -27,6 +27,7 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/akamai"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/aws"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/cloudflare"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/ctlogs"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/digicert"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/hydrantid"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/netlify"
@@ -99,7 +100,7 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), ns1.Kind, cloudflare.DNSKind}
+	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), ns1.Kind, cloudflare.DNSKind, ctlogs.Kind}
 	kinds = append(kinds, webhook.Kinds(scanner.Control, scanner.AllowLocal)...)
 
 	resolver, dnsServers := net.DefaultResolver, dnshost.SystemServers()
@@ -132,7 +133,7 @@ func run() error {
 	}
 	apiHandler, err := (&api.Server{
 		SSO:   sso,
-		Store: st, Version: version, Kinds: kinds, Secrets: box,
+		Store: st, Version: version, Kinds: kinds, Secrets: box, Sync: syncEvery,
 		SecureCookies: strings.HasPrefix(os.Getenv("CLM_PUBLIC_URL"), "https://"),
 	}).Handler()
 	if err != nil {

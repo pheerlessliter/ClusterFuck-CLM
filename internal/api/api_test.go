@@ -82,7 +82,7 @@ func setup(t *testing.T, more ...integrations.Kind) *fixture {
 	}
 	f := &fixture{t: t, store: st, secrets: box, fake: &fakeCA{}}
 	f.kinds = append(more, f.fake.kind())
-	handler, err := (&api.Server{Store: st, Version: "test", Kinds: f.kinds, Secrets: f.secrets}).Handler()
+	handler, err := (&api.Server{Store: st, Version: "test", Kinds: f.kinds, Secrets: f.secrets, Sync: time.Hour}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}

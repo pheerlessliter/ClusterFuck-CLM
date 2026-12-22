@@ -24,6 +24,7 @@ var ErrNotFound = errors.New("not found")
 type refusal struct {
 	error
 	status int // 0 if the request never arrived
+	after  time.Duration
 }
 
 func (r refusal) Unwrap() error { return r.error }
@@ -35,17 +36,30 @@ func Status(err error) int {
 	return r.status
 }
 
+// RetryAfter is how long a system that was too busy asked to wait, or 0.
+func RetryAfter(err error) time.Duration {
+	var r refusal
+	errors.As(err, &r)
+	return r.after
+}
+
 const maxResponse = 64 << 20
 
 type Client struct {
 	System string // named in errors
 	Base   string
 	Sign   func(r *http.Request, body []byte)
+	// Head gets the headers of each answer, if it is set.
+	Head func(http.Header)
 
 	// Every is the least time between requests, for systems with a quota.
 	Every time.Duration
 	// Busy is how long to wait after a 429 that does not say.
 	Busy time.Duration
+	// Leave returns a 429 straight away, for quotas that take long to refill.
+	Leave bool
+	// Open means that it can be used without credentials, so a 403 is not about them.
+	Open bool
 	// Backoff is the first wait after other failures. The default is 2s.
 	Backoff time.Duration
 }
@@ -81,7 +95,7 @@ func (c *Client) Call(ctx context.Context, method, path, accept string, in, out 
 			return err
 		}
 		wait, err := c.once(ctx, method, path, Format{Accept: accept}, in, out)
-		if err == nil || wait < 0 || attempt == 4 {
+		if err == nil || wait < 0 || attempt == 4 || c.Leave && Status(err) == http.StatusTooManyRequests {
 			return err
 		}
 		if err := sleep(ctx, max(wait, backoff<<(attempt-1))); err != nil {
@@ -167,7 +181,7 @@ func (c *Client) once(ctx context.Context, method, path string, as Format, in, o
 	if err != nil {
 		var dial *net.OpError
 		if errors.As(err, &dial) && dial.Op == "dial" {
-			return 0, refusal{fmt.Errorf("%s could not be reached: %w", c.System, err), 0}
+			return 0, refusal{fmt.Errorf("%s could not be reached: %w", c.System, err), 0, 0}
 		}
 		if ctx.Err() != nil {
 			return -1, ctx.Err()
@@ -175,6 +189,9 @@ func (c *Client) once(ctx context.Context, method, path string, as Format, in, o
 		return 0, fmt.Errorf("%s could not be reached: %w", c.System, err)
 	}
 	defer res.Body.Close()
+	if c.Head != nil {
+		c.Head(res.Header)
+	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
 	if err != nil {
 		return 0, fmt.Errorf("the answer from %s was cut off: %w", c.System, err)
@@ -184,7 +201,8 @@ func (c *Client) once(ctx context.Context, method, path string, as Format, in, o
 	}
 	status := fmt.Errorf("%s answered with status %d", c.System, res.StatusCode)
 	if res.StatusCode >= 400 && res.StatusCode < 500 {
-		defer func() { err = refusal{err, res.StatusCode} }()
+		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
+		defer func() { err = refusal{err, res.StatusCode, time.Duration(seconds) * time.Second} }()
 	}
 	raw, isRaw := out.(*[]byte)
 	switch {
@@ -202,7 +220,7 @@ func (c *Client) once(ctx context.Context, method, path string, as Format, in, o
 		return -1, fmt.Errorf("%s: %w", c.System, ErrNotFound)
 	case res.StatusCode == http.StatusUnauthorized:
 		return -1, fmt.Errorf("%s rejected the credentials. Check them, and that this server's clock is right", c.System)
-	case res.StatusCode == http.StatusForbidden:
+	case res.StatusCode == http.StatusForbidden && !c.Open:
 		return -1, fmt.Errorf("the credentials for %s are not allowed to do this", c.System)
 	case res.StatusCode == http.StatusTooManyRequests:
 		if seconds, _ := strconv.Atoi(res.Header.Get("Retry-After")); seconds > 0 {

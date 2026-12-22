@@ -333,6 +333,7 @@ func (e Role) Valid() bool {
 const (
 	SightingSourceImport      SightingSource = "import"
 	SightingSourceIntegration SightingSource = "integration"
+	SightingSourceLog         SightingSource = "log"
 	SightingSourceScan        SightingSource = "scan"
 )
 
@@ -342,6 +343,8 @@ func (e SightingSource) Valid() bool {
 	case SightingSourceImport:
 		return true
 	case SightingSourceIntegration:
+		return true
+	case SightingSourceLog:
 		return true
 	case SightingSourceScan:
 		return true
@@ -557,7 +560,7 @@ type Certificate struct {
 		Name string             `json:"name"`
 	} `json:"owner"`
 
-	// Reported True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found
+	// Reported True if the certificate itself is not here, so that the fingerprint and PEM are empty. If a platform only describes it, the serial and subject are empty too, and the issuer and key type can be. If the Certificate Transparency logs only have its precertificate, the rest is known. It becomes the real certificate once that is found
 	Reported bool   `json:"reported"`
 	Serial   string `json:"serial"`
 
@@ -808,23 +811,38 @@ type Integration struct {
 	CertificateCount int  `json:"certificateCount"`
 
 	// DeploymentCount Places on the platform that serve certificates, even if it does not share the certificates themselves
-	DeploymentCount int                 `json:"deploymentCount"`
-	DomainCount     int                 `json:"domainCount"`
-	Enabled         bool                `json:"enabled"`
-	Id              openapi_types.UUID  `json:"id"`
-	Kind            string              `json:"kind"`
-	LastSuccessAt   *time.Time          `json:"lastSuccessAt"`
-	LastSyncAt      *time.Time          `json:"lastSyncAt"`
-	Name            string              `json:"name"`
-	Problem         *string             `json:"problem"`
-	Settings        IntegrationSettings `json:"settings"`
-	Syncing         bool                `json:"syncing"`
+	DeploymentCount int `json:"deploymentCount"`
+
+	// DomainCount Domains that it validates, or watches in the Certificate Transparency logs
+	DomainCount   int                `json:"domainCount"`
+	Enabled       bool               `json:"enabled"`
+	Id            openapi_types.UUID `json:"id"`
+	Kind          string             `json:"kind"`
+	LastSuccessAt *time.Time         `json:"lastSuccessAt"`
+	LastSyncAt    *time.Time         `json:"lastSyncAt"`
+	Name          string             `json:"name"`
+
+	// NextSyncAt Null if it is turned off
+	NextSyncAt *time.Time          `json:"nextSyncAt"`
+	Problem    *string             `json:"problem"`
+	Settings   IntegrationSettings `json:"settings"`
+
+	// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+	// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+	//
+	//
+	// Example: 360
+	SyncMinutes *SyncMinutes `json:"syncMinutes"`
+	Syncing     bool         `json:"syncing"`
 }
 
 // IntegrationField defines model for IntegrationField.
 type IntegrationField struct {
-	Help     string `json:"help"`
-	Label    string `json:"label"`
+	Help  string `json:"help"`
+	Label string `json:"label"`
+
+	// Lines True if it is a list, which can have one entry on each line
+	Lines    bool   `json:"lines"`
 	Name     string `json:"name"`
 	Optional bool   `json:"optional"`
 
@@ -836,11 +854,14 @@ type IntegrationField struct {
 // IntegrationKind defines model for IntegrationKind.
 type IntegrationKind struct {
 	// Alerts True if it sends alerts, instead of bringing anything in
-	Alerts      bool               `json:"alerts"`
-	Description string             `json:"description"`
-	Fields      []IntegrationField `json:"fields"`
-	Id          string             `json:"id"`
-	Name        string             `json:"name"`
+	Alerts bool `json:"alerts"`
+
+	// DefaultSyncMinutes Minutes between syncs of an integration that has no `syncMinutes`
+	DefaultSyncMinutes int                `json:"defaultSyncMinutes"`
+	Description        string             `json:"description"`
+	Fields             []IntegrationField `json:"fields"`
+	Id                 string             `json:"id"`
+	Name               string             `json:"name"`
 
 	// Permissions What the credentials must be allowed to do
 	Permissions []IntegrationPermission `json:"permissions"`
@@ -1189,10 +1210,12 @@ type Sighting struct {
 	// Example: www.example.com:443
 	Location   *string             `json:"location"`
 	LocationId *openapi_types.UUID `json:"locationId"`
-	Source     SightingSource      `json:"source"`
+
+	// Source `log` is a public Certificate Transparency log. It shows that the certificate was issued, not that it is in use
+	Source SightingSource `json:"source"`
 }
 
-// SightingSource defines model for Sighting.Source.
+// SightingSource `log` is a public Certificate Transparency log. It shows that the certificate was issued, not that it is in use
 type SightingSource string
 
 // SkippedCount defines model for SkippedCount.
@@ -1200,6 +1223,12 @@ type SkippedCount struct {
 	Count  int    `json:"count"`
 	Reason string `json:"reason"`
 }
+
+// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+//
+// Example: 360
+type SyncMinutes = int
 
 // Team defines model for Team.
 type Team struct {
@@ -1457,6 +1486,13 @@ type CreateIntegrationJSONBody struct {
 	Kind     string              `json:"kind"`
 	Name     Name                `json:"name"`
 	Settings IntegrationSettings `json:"settings"`
+
+	// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+	// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+	//
+	//
+	// Example: 360
+	SyncMinutes *SyncMinutes `json:"syncMinutes"`
 }
 
 // UpdateIntegrationJSONBody defines body for UpdateIntegration for application/json ContentType.
@@ -1464,6 +1500,13 @@ type UpdateIntegrationJSONBody struct {
 	Enabled  bool                `json:"enabled"`
 	Name     Name                `json:"name"`
 	Settings IntegrationSettings `json:"settings"`
+
+	// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+	// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+	//
+	//
+	// Example: 360
+	SyncMinutes *SyncMinutes `json:"syncMinutes"`
 }
 
 // ListLocationsParams defines parameters for ListLocations.

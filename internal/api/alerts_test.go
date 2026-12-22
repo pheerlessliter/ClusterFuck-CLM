@@ -182,10 +182,11 @@ func TestAlertsWaitForProblemsToLast(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.store.Exec(ctx, `
-		INSERT INTO integrations (kind, name, settings, secrets, problem, last_success_at, created_at) VALUES
-			('fake', 'brief', '{}', '', 'No answer.', now() - interval '1 hour', now() - interval '9 days'),
-			('fake', 'broken', '{}', '', 'No answer.', now() - interval '7 hours', now() - interval '9 days'),
-			('fake', 'never worked', '{}', '', 'No answer.', NULL, now() - interval '7 hours')`); err != nil {
+		INSERT INTO integrations (kind, name, settings, secrets, problem, problem_since, last_success_at, created_at) VALUES
+			('fake', 'brief', '{}', '', 'No answer.', now() - interval '1 hour', now() - interval '2 hours', now() - interval '9 days'),
+			('fake', 'syncs once a week', '{}', '', 'No answer.', now() - interval '1 hour', now() - interval '7 days', now() - interval '9 days'),
+			('fake', 'broken', '{}', '', 'No answer.', now() - interval '7 hours', now() - interval '8 hours', now() - interval '9 days'),
+			('fake', 'never worked', '{}', '', 'No answer.', now() - interval '7 hours', NULL, now() - interval '7 hours')`); err != nil {
 		t.Fatal(err)
 	}
 	var titles []string

@@ -731,7 +731,8 @@ export interface paths {
         get?: never;
         /**
          * Change an integration
-         * @description A secret setting that is left out or blank keeps its stored value.
+         * @description A secret setting that is left out or blank keeps its stored value. A sync
+         *     starts right away.
          */
         put: operations["updateIntegration"];
         post?: never;
@@ -1002,7 +1003,7 @@ export interface components {
             id: string;
             /** @description Fingerprint of the DER certificate in lowercase hex. Empty if reported */
             sha256: string;
-            /** @description True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found */
+            /** @description True if the certificate itself is not here, so that the fingerprint and PEM are empty. If a platform only describes it, the serial and subject are empty too, and the issuer and key type can be. If the Certificate Transparency logs only have its precertificate, the rest is known. It becomes the real certificate once that is found */
             reported: boolean;
             /** @description Common name, or the first DNS name */
             name: string;
@@ -1351,8 +1352,11 @@ export interface components {
             chain: string;
         };
         Sighting: {
-            /** @enum {string} */
-            source: "scan" | "import" | "integration";
+            /**
+             * @description `log` is a public Certificate Transparency log. It shows that the certificate was issued, not that it is in use
+             * @enum {string}
+             */
+            source: "scan" | "import" | "integration" | "log";
             /** @description Name of the integration that reported it */
             integration: string | null;
             /** Format: uuid */
@@ -1512,12 +1516,20 @@ export interface components {
         IntegrationSettings: {
             [key: string]: string;
         };
+        /**
+         * @description Minutes between syncs, or between messages if it sends alerts. Null or left out for
+         *     the default. A failed sync is tried again after 10 minutes, if that is sooner.
+         * @example 360
+         */
+        SyncMinutes: number | null;
         IntegrationField: {
             name: string;
             label: string;
             help: string;
             secret: boolean;
             optional: boolean;
+            /** @description True if it is a list, which can have one entry on each line */
+            lines: boolean;
             /** @description If not empty, the only values allowed */
             options: string[];
         };
@@ -1540,6 +1552,8 @@ export interface components {
             description: string;
             /** @description True if it sends alerts, instead of bringing anything in */
             alerts: boolean;
+            /** @description Minutes between syncs of an integration that has no `syncMinutes` */
+            defaultSyncMinutes: number;
             /** @description What the credentials must be allowed to do */
             permissions: components["schemas"]["IntegrationPermission"][];
             fields: components["schemas"]["IntegrationField"][];
@@ -1553,13 +1567,20 @@ export interface components {
             /** @description Whether people can request certificates through it */
             canIssue: boolean;
             settings: components["schemas"]["IntegrationSettings"];
+            syncMinutes: components["schemas"]["SyncMinutes"];
             syncing: boolean;
+            /**
+             * Format: date-time
+             * @description Null if it is turned off
+             */
+            nextSyncAt: string | null;
             /** Format: date-time */
             lastSyncAt: string | null;
             /** Format: date-time */
             lastSuccessAt: string | null;
             problem: string | null;
             certificateCount: number;
+            /** @description Domains that it validates, or watches in the Certificate Transparency logs */
             domainCount: number;
             /** @description Places on the platform that serve certificates, even if it does not share the certificates themselves */
             deploymentCount: number;
@@ -2737,6 +2758,7 @@ export interface operations {
                     kind: string;
                     name: components["schemas"]["Name"];
                     settings: components["schemas"]["IntegrationSettings"];
+                    syncMinutes?: components["schemas"]["SyncMinutes"];
                 };
             };
         };
@@ -2768,6 +2790,7 @@ export interface operations {
                     name: components["schemas"]["Name"];
                     enabled: boolean;
                     settings: components["schemas"]["IntegrationSettings"];
+                    syncMinutes?: components["schemas"]["SyncMinutes"];
                 };
             };
         };
