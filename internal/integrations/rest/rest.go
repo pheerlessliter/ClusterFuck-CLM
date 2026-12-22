@@ -60,6 +60,9 @@ type Client struct {
 	Leave bool
 	// Open means that it can be used without credentials, so a 403 is not about them.
 	Open bool
+	// Explain may turn a 4xx answer into a better error than the default one. It
+	// returns nil to leave it.
+	Explain func(status int, body []byte) error
 	// Backoff is the first wait after other failures. The default is 2s.
 	Backoff time.Duration
 }
@@ -203,6 +206,11 @@ func (c *Client) once(ctx context.Context, method, path string, as Format, in, o
 	if res.StatusCode >= 400 && res.StatusCode < 500 {
 		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
 		defer func() { err = refusal{err, res.StatusCode, time.Duration(seconds) * time.Second} }()
+	}
+	if c.Explain != nil && res.StatusCode/100 == 4 && res.StatusCode != http.StatusTooManyRequests {
+		if err := c.Explain(res.StatusCode, data); err != nil {
+			return -1, err
+		}
 	}
 	raw, isRaw := out.(*[]byte)
 	switch {
