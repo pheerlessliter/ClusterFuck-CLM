@@ -5,7 +5,7 @@ certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
 scanners for internal networks, teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
-Cloudflare, Netlify, AWS, Tencent Cloud, NS1 and Palo Alto Networks integrations, and a watch on the
+Cloudflare, Netlify, AWS, Google Cloud, Tencent Cloud, NS1 and Palo Alto Networks integrations, and a watch on the
 public Certificate Transparency logs. It can request and
 renew certificates from HydrantID, DigiCert and Let's Encrypt, and install the renewed
 ones on Akamai and on Palo Alto Networks firewalls. Everything else is read-only.
@@ -85,6 +85,7 @@ and `data`, which holds the master key.
 | DigiCert | The same from CertCentral, for server certificates |
 | Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
+| Google Cloud | Certificates in Certificate Manager and the SSL certificates of Compute Engine, in one project or a whole organization, which load balancers use them, and renewals that are stuck or need you |
 | Tencent Cloud SSL Certificates | Certificates in one account, what uses them, such as CDN, EdgeOne or a load balancer, and renewals that are stuck or need you |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare SSL/TLS | Its own certificates and the ones you uploaded: what each edge certificate covers, when it ends, and renewals that are stuck or need you |
@@ -144,6 +145,29 @@ Leave the access key blank to use the IAM role that the server runs with. If som
 accounts cannot be read, the integration says which and why, and keeps what it
 last saw there. Certificates that AWS stores but nothing uses are shown, but
 never count as a problem.
+
+For Google Cloud, create a service account and give it the roles Certificate Manager Viewer
+(`roles/certificatemanager.viewer`) and Compute Network Viewer (`roles/compute.networkViewer`).
+Neither can change anything or read a private key. For a narrower custom role, the form lists
+the exact permissions.
+
+- **What it covers follows from where the roles are.** Give them on the organization or a
+  folder and leave the project IDs blank to read every project in it, also new ones. Or give
+  them on single projects.
+- **Turn on two APIs** in the project of the service account: Cloud Resource Manager and
+  Certificate Manager. In the other projects nothing has to be turned on; one that does not
+  use an API has no certificates there.
+- **A key can be avoided.** Leave it blank to use the identity that the server runs with in
+  Google Cloud. Outside of it, set `GOOGLE_APPLICATION_CREDENTIALS` to the configuration file
+  of workload identity federation.
+- **"In use" means that a load balancer with an address uses it.** A certificate on a load
+  balancer without an address, or in a certificate map that no load balancer uses, is shown
+  but never counts as a problem.
+- **It does not include** the certificates that App Engine, Cloud Run domain mappings, Cloud
+  SQL and Firebase Hosting handle by themselves, or DNS zones.
+
+Certificate Manager allows 300 requests a minute, so an organization with 500 projects takes
+about two to four minutes.
 
 For Tencent Cloud, make a CAM sub-user with programmatic access only, and give it a custom
 policy with `ssl:DescribeCertificates`, `ssl:CreateCertificateBindResourceSyncTask`,
