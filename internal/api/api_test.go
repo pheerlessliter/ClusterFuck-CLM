@@ -82,14 +82,21 @@ func setup(t *testing.T, more ...integrations.Kind) *fixture {
 	}
 	f := &fixture{t: t, store: st, secrets: box, fake: &fakeCA{}}
 	f.kinds = append(more, f.fake.kind())
-	handler, err := (&api.Server{Store: st, Version: "test", Kinds: f.kinds, Secrets: f.secrets, Sync: time.Hour, ScanLocal: true}).Handler()
+	f.serve(&api.Server{})
+	return f
+}
+
+// serve starts the API with these settings, and uses it from here on.
+func (f *fixture) serve(s *api.Server) {
+	f.t.Helper()
+	s.Store, s.Version, s.Kinds, s.Secrets, s.Sync, s.ScanLocal = f.store, "test", f.kinds, f.secrets, time.Hour, true
+	handler, err := s.Handler()
 	if err != nil {
-		t.Fatal(err)
+		f.t.Fatal(err)
 	}
 	srv := httptest.NewServer(handler)
-	t.Cleanup(srv.Close)
+	f.t.Cleanup(srv.Close)
 	f.url = srv.URL + "/api/v1"
-	return f
 }
 
 type client struct {

@@ -21,6 +21,7 @@ import (
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/auth"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/caprogram"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/dnshost"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/acme"
@@ -131,8 +132,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	caReports := env("CLM_CA_REPORTS", caprogram.DefaultURL)
+	if caReports == "off" {
+		caReports = ""
+	}
 	apiHandler, err := (&api.Server{
-		SSO: sso, ScanLocal: scanner.AllowLocal,
+		CAReports: caReports,
+		SSO:       sso, ScanLocal: scanner.AllowLocal,
 		Store: st, Version: version, Kinds: kinds, Secrets: box, Sync: syncEvery,
 		SecureCookies: strings.HasPrefix(os.Getenv("CLM_PUBLIC_URL"), "https://"),
 	}).Handler()
@@ -156,7 +162,7 @@ func run() error {
 	background.Go(func() {
 		(&worker.Worker{
 			Store: st, Scanner: scanner, Kinds: kinds, Secrets: box, Resolver: dnshost.Network{Resolver: resolver, Servers: dnsServers, Control: scanner.Control}, PublicURL: os.Getenv("CLM_PUBLIC_URL"),
-			Interval: interval, Sync: syncEvery, Parallel: 8, Poll: 2 * time.Second,
+			Interval: interval, Sync: syncEvery, CAReports: caReports, Parallel: 8, Poll: 2 * time.Second,
 		}).Run(ctx)
 	})
 	background.Go(func() {

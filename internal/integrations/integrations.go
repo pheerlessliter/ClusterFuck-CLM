@@ -44,6 +44,9 @@ type Kind struct {
 	// Rare is the least default time between syncs, for a system that changes
 	// slowly or limits how often it can be asked.
 	Rare time.Duration
+	// CA is what a connection issues certificates from, by a name that
+	// caprogram.Known understands. Nil or empty if it is not a CA.
+	CA func(settings map[string]string) string
 	// Connect makes a client from complete settings. It does no network traffic.
 	Connect func(settings map[string]string) (any, error)
 }

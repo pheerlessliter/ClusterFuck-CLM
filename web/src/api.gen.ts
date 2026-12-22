@@ -173,6 +173,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The health of everything, in numbers
+         * @description Counts the certificates that matter now. Left out are those that were
+         *     replaced, those that have ended or were revoked and are not seen anywhere,
+         *     and those without an owner that only the public logs know.
+         */
+        get: operations["getInsights"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insights/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What a check found, and why
+         * @description The most urgent first. Without a check, this lists each certificate that is
+         *     not healthy once, with everything that counts against it.
+         */
+        get: operations["listFindings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ca-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What was publicly reported about each CA
+         * @description Read once a day from Mozilla's bug tracker, where CAs have to report their
+         *     own mistakes. The severity is not from there: this server sets it by the
+         *     labels of each report.
+         */
+        get: operations["listCaReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ca-incidents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the reports about CAs
+         * @description The newest first.
+         */
+        get: operations["listCaIncidents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/replacements/preview": {
         parameters: {
             query?: never;
@@ -1184,6 +1269,173 @@ export interface components {
             items: components["schemas"]["Certificate"][];
             total: number;
         };
+        /**
+         * @description `manual_rotation` lists what nothing is known to renew by itself. It is not a problem, so it is not among the checks of `/insights`
+         * @enum {string}
+         */
+        InsightCheckId: "expired" | "revoked" | "expiring" | "p256_ca" | "weak_crypto" | "platforms" | "hostnames" | "domains" | "integrations" | "chain_unknown" | "no_owner" | "not_seen" | "manual_rotation";
+        /**
+         * @description `info` is worth tidying up, but does not count against the health
+         * @enum {string}
+         */
+        InsightSeverity: "critical" | "warning" | "info";
+        InsightCheck: {
+            id: components["schemas"]["InsightCheckId"];
+            title: string;
+            /** @description Why it matters */
+            why: string;
+            critical: number;
+            warning: number;
+            info: number;
+        };
+        /** @description Each certificate counts once, for the worst that is known about it */
+        InsightHealth: {
+            critical: number;
+            warning: number;
+            /** @description Nothing is known to be wrong, but its chain could not be checked */
+            unknown: number;
+            healthy: number;
+        };
+        /** @description What renews the certificates */
+        Rotation: {
+            /** @description An automatic workflow here */
+            clm: number;
+            /** @description Every platform that serves it */
+            platform: number;
+            /** @description Nothing that is known */
+            manual: number;
+        };
+        TeamRotation: {
+            /**
+             * Format: uuid
+             * @description Null for certificates without an owner
+             */
+            teamId: string | null;
+            team: string | null;
+            rotation: components["schemas"]["Rotation"];
+        };
+        InsightDay: {
+            /** Format: date */
+            day: string;
+            health: components["schemas"]["InsightHealth"];
+            rotation: components["schemas"]["Rotation"];
+        };
+        InsightMonth: {
+            /**
+             * Format: date
+             * @description Its first day
+             */
+            month: string;
+            automatic: number;
+            manual: number;
+        };
+        InsightCount: {
+            /** @description Empty if not known */
+            name: string;
+            count: number;
+        };
+        Insights: {
+            total: number;
+            /** @description Certificates that are left out because only the public logs know them */
+            onlyLogged: number;
+            health: components["schemas"]["InsightHealth"];
+            checks: components["schemas"]["InsightCheck"][];
+            rotation: components["schemas"]["Rotation"];
+            /** @description Those with the most to do first */
+            teams: components["schemas"]["TeamRotation"][];
+            /** @description The last year, as far as it was recorded */
+            days: components["schemas"]["InsightDay"][];
+            /** @description When certificates end, for this month and the next 11 */
+            months: components["schemas"]["InsightMonth"][];
+            issuers: components["schemas"]["InsightCount"][];
+            keyTypes: components["schemas"]["InsightCount"][];
+            caWatch: components["schemas"]["CaWatch"];
+        };
+        Finding: {
+            /** @enum {string} */
+            kind: "certificate" | "deployment" | "hostname" | "domain" | "integration";
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description What is wrong */
+            detail: string;
+            severity: components["schemas"]["InsightSeverity"];
+            /** Format: date-time */
+            endsAt: string | null;
+            /** @description For a certificate. Empty if not known */
+            issuer: string | null;
+            owner: string | null;
+            integration: string | null;
+        };
+        FindingPage: {
+            items: components["schemas"]["Finding"][];
+            total: number;
+        };
+        CaReportState: {
+            /** @description False if the server is set not to read reports */
+            enabled: boolean;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @description Why the last read failed, or empty */
+            problem: string;
+        };
+        /** @description Critical reports about CAs that you use, while they are open and for 90 days after */
+        CaWatch: {
+            state: components["schemas"]["CaReportState"];
+            cas: components["schemas"]["UsedCa"][];
+            incidents: components["schemas"]["CaIncident"][];
+            /** @description Open reports about these CAs that are less severe */
+            otherOpen: number;
+        };
+        UsedCa: {
+            name: string;
+            /** @description Connections to this CA */
+            integrations: string[];
+            /** @description How many of the certificates that insights count come from it */
+            certificates: number;
+        };
+        /** @enum {string} */
+        IncidentSeverity: "critical" | "high" | "medium" | "low";
+        CaIncident: {
+            bug: number;
+            url: string;
+            ca: string;
+            title: string;
+            severity: components["schemas"]["IncidentSeverity"];
+            topics: string[];
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            closedAt: string | null;
+        };
+        CaIncidentPage: {
+            items: components["schemas"]["CaIncident"][];
+            total: number;
+        };
+        CaReport: {
+            ca: string;
+            /** @description Null if you do not use it */
+            used: components["schemas"]["UsedCa"] | null;
+            total: number;
+            open: number;
+            /** @description Opened in the last 12 months */
+            lastYear: number;
+            /** @description Reports of certificates that were revoked too late */
+            late: number;
+            critical: number;
+            high: number;
+            medium: number;
+            low: number;
+            /** @description How many were opened in each year of the list */
+            years: number[];
+        };
+        CaReports: {
+            state: components["schemas"]["CaReportState"];
+            /** @description What the first number of each `years` stands for */
+            firstYear: number;
+            /** @description Yours first, then those with the most reports */
+            cas: components["schemas"]["CaReport"][];
+        };
         CertificateSummary: {
             total: number;
             expired: number;
@@ -1542,6 +1794,14 @@ export interface components {
             /** @description Whether you may change the owning team */
             canSetOwner: boolean;
             renewal: components["schemas"]["CertificateRenewal"];
+            /** @description What `/insights` has against it. Always empty for a certificate that is not counted there */
+            findings: components["schemas"]["CertificateFinding"][];
+        };
+        CertificateFinding: {
+            check: components["schemas"]["InsightCheckId"];
+            title: string;
+            severity: components["schemas"]["InsightSeverity"];
+            detail: string;
         };
         ImportResult: {
             added: number;
@@ -1875,6 +2135,8 @@ export interface components {
                 dnsName: string;
                 certificates: string[];
             }[];
+            /** @description Certificates of CAs that the servers sent along, as PEM. They complete the chains of the others */
+            authorities?: string[];
         };
         AuditEvent: {
             /** Format: int64 */
@@ -2178,6 +2440,111 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Issuer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getInsights: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Insights"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listFindings: {
+        parameters: {
+            query?: {
+                check?: components["schemas"]["InsightCheckId"];
+                /** @description Matches the name or issuer */
+                q?: string;
+                severity?: components["schemas"]["InsightSeverity"];
+                /** @description Only certificates of this team */
+                ownerTeamId?: string;
+                /** @description Only certificates without an owner */
+                unowned?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FindingPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCaReports: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaReports"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCaIncidents: {
+        parameters: {
+            query?: {
+                /** @description Matches the CA, the title or the number of the bug */
+                q?: string;
+                ca?: string;
+                severity?: components["schemas"]["IncidentSeverity"];
+                open?: boolean;
+                /** @description Only CAs that you use */
+                yours?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaIncidentPage"];
                 };
             };
             default: components["responses"]["Error"];

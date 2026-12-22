@@ -8,6 +8,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
 	"errors"
@@ -32,6 +33,13 @@ type Certificate struct {
 	SignatureAlgorithm string
 	PEM                string
 	PublicKey          string // see PublicKeyID
+
+	// These lead to the certificate of the CA.
+	IssuerHash   string
+	AuthorityKey string // in hex, or empty
+	CAURL        string // where the CA says that its certificate is, or empty
+	SelfSigned   bool
+	X509         *x509.Certificate
 }
 
 // ErrPrivateKey is returned when the input contains a private key.
@@ -87,6 +95,11 @@ func FromX509(c *x509.Certificate) *Certificate {
 		PublicKey:          PublicKeyID(c.RawSubjectPublicKeyInfo),
 		SignatureAlgorithm: c.SignatureAlgorithm.String(),
 		PEM:                string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})),
+		IssuerHash:         nameHash(c.RawIssuer),
+		AuthorityKey:       hex.EncodeToString(c.AuthorityKeyId),
+		CAURL:              caURL(c),
+		SelfSigned:         bytes.Equal(c.RawIssuer, c.RawSubject),
+		X509:               c,
 	}
 	for _, n := range c.DNSNames {
 		out.DNSNames = append(out.DNSNames, strings.ToLower(clean(n)))
@@ -120,14 +133,16 @@ func FromX509(c *x509.Certificate) *Certificate {
 	return out
 }
 
-func issuer(c *x509.Certificate) string {
-	cn := clean(c.Issuer.CommonName)
+func issuer(c *x509.Certificate) string { return readableName(c.Issuer) }
+
+func readableName(n pkix.Name) string {
+	cn := clean(n.CommonName)
 	org := ""
-	if len(c.Issuer.Organization) > 0 {
-		org = clean(c.Issuer.Organization[0])
+	if len(n.Organization) > 0 {
+		org = clean(n.Organization[0])
 	}
 	if cn == "" && org == "" {
-		return clean(c.Issuer.String())
+		return clean(n.String())
 	}
 	return issuerName(org, cn)
 }

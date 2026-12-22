@@ -45,6 +45,8 @@ type Server struct {
 	SSO           *auth.SSO // nil without single sign-on
 	// ScanLocal lets scanners look at loopback and link-local addresses.
 	ScanLocal bool
+	// CAReports is the bug tracker that reports about CAs come from. Empty means none.
+	CAReports string
 
 	signIns auth.Throttle
 }

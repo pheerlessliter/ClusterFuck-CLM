@@ -45,7 +45,7 @@ Every change to `main` that passes the tests is published for amd64 and arm64 as
 | `CLM_PUBLIC_URL` | | As under [Settings](#settings). With an `https://` address, signing in works only over HTTPS |
 | `CLM_TAG` | `main` | `main` for the newest build, `0.1` for the newest 0.1 build, or one exact build, such as `0.1.0` |
 
-`CLM_CHECK_INTERVAL`, `CLM_SYNC_INTERVAL` and `CLM_DNS_SERVER` work too.
+`CLM_CHECK_INTERVAL`, `CLM_SYNC_INTERVAL`, `CLM_DNS_SERVER` and `CLM_CA_REPORTS` work too.
 
 Then open `http://<docker host>:8080`. That is plain HTTP, open to everyone who can
 reach the host, so put a reverse proxy with HTTPS in front before you enter real
@@ -233,6 +233,28 @@ none. What is left out is still listed under Locations, but gets no alerts.
 - A scanner that restarts carries on where it was. You get an alert if one has not connected for
   6 hours.
 - Its token can only fetch its own work and report on the addresses that it was given.
+
+## Insights
+
+The Insights page shows the health of the certificates that matter now, and lists what
+is wrong and why. Replaced certificates do not count, nor do ended ones that nothing
+serves, nor those without an owner that only the public logs know.
+
+- **P-256 CAs.** From March 15, 2027, Chrome plans to stop trusting public CAs with
+  P-256 keys. This finds the certificates whose chain needs one. Missing CA certificates
+  are downloaded from the address in the certificate, unless that is in a private
+  network. If a chain cannot be completed it shows as not known, never as healthy.
+  Import the root of a private CA to complete the chains below it. What counts as public
+  are the roots in the server's image, which can differ a little from Chrome's.
+- **Automatic renewal.** A certificate counts as automatic if an automatic workflow here
+  renews it, or if every platform that serves it does. A script on a server cannot be
+  seen from here, so its certificates count as "nothing known to renew it". One number
+  is kept per day, from the first start of this version.
+- **CA reports.** Read once a day from Mozilla's public bug tracker, where CAs report
+  their own mistakes. Nothing about your certificates is sent. The severity is worked out
+  here from the labels of each report. Critical ones show on the Insights page for CAs
+  that you connected or have certificates from, while they are open and for 90 days
+  after. `CLM_CA_REPORTS=off` turns this off.
 
 ## Requests and renewals
 
@@ -468,6 +490,7 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration that has no interval of its own. For Certificate Transparency it is at least 6 hours |
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |
+| `CLM_CA_REPORTS` | Mozilla's Bugzilla | Where to read [reports about CAs](#insights). `off` turns it off |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |
 | `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks and scans of, and webhooks to, loopback and link-local addresses, and webhooks without HTTPS |
 

@@ -66,6 +66,8 @@ type Scanner struct {
 type Result struct {
 	// Certificates are the distinct leaf certificates served.
 	Certificates []*x509.Certificate
+	// CAs are the other certificates that the server sent along.
+	CAs []*x509.Certificate
 	// Problem is what a browser would object to, or why the check failed.
 	Problem string
 	// Complete is false if part of the check was cut short, in which case a
@@ -118,6 +120,7 @@ func (s *Scanner) add(res *Result, host string, chain []*x509.Certificate) {
 		}
 	}
 	res.Certificates = append(res.Certificates, chain[0])
+	res.CAs = append(res.CAs, chain[1:]...)
 	if res.Problem == "" {
 		res.Problem = s.verify(host, chain)
 	}
@@ -179,10 +182,10 @@ func hello(ctx context.Context, conn net.Conn, name string, cfg *tls.Config) ([]
 }
 
 // Find returns the distinct leaf certificates at an address in a network that
-// is being searched. Most addresses have nothing, so it gives up on those
+// is being searched, and the CA certificates sent along with them. Most addresses have nothing, so it gives up on those
 // after the shorter time given. Servers can keep a certificate for one name
 // only, so it also asks for the name that lookUp finds.
-func (s *Scanner) Find(ctx context.Context, address netip.AddrPort, connect time.Duration, lookUp func(context.Context, netip.Addr) string) (found []*x509.Certificate, name string) {
+func (s *Scanner) Find(ctx context.Context, address netip.AddrPort, connect time.Duration, lookUp func(context.Context, netip.Addr) string) (found, cas []*x509.Certificate, name string) {
 	try := func(name string, cfg *tls.Config) error {
 		dialer := net.Dialer{Control: s.Control, Timeout: connect}
 		conn, err := dialer.DialContext(ctx, "tcp", address.String())
@@ -198,6 +201,7 @@ func (s *Scanner) Find(ctx context.Context, address netip.AddrPort, connect time
 		}
 		if !slices.ContainsFunc(found, chain[0].Equal) {
 			found = append(found, chain[0])
+			cas = append(cas, chain[1:]...)
 		}
 		return nil
 	}
@@ -213,7 +217,7 @@ func (s *Scanner) Find(ctx context.Context, address netip.AddrPort, connect time
 		// Old devices may refuse the first attempt but not the others. If
 		// this is something else than TLS, there is no point in going on.
 		if i == 0 && err != nil && !speaksTLS(err) {
-			return nil, ""
+			return nil, nil, ""
 		}
 	}
 	if name = lookUp(ctx, address.Addr()); name != "" {
@@ -221,7 +225,7 @@ func (s *Scanner) Find(ctx context.Context, address netip.AddrPort, connect time
 			try(name, cfg)
 		}
 	}
-	return found, name
+	return found, cas, name
 }
 
 func speaksTLS(err error) bool {

@@ -115,12 +115,14 @@ func SaveCertificate(ctx context.Context, q Querier, c *certs.Certificate) (id u
 	// zero only for a freshly inserted row.
 	err = q.QueryRow(ctx, `
 		INSERT INTO certificates (sha256, name, dns_names, name_key, subject, issuer, serial,
-		                          not_before, not_after, key_type, signature_algorithm, pem, public_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		                          not_before, not_after, key_type, signature_algorithm, pem, public_key,
+		                          issuer_hash, authority_key, ca_url, self_signed)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		ON CONFLICT (sha256) DO UPDATE SET public_key = EXCLUDED.public_key
 		RETURNING id, xmax = 0`,
 		c.SHA256, c.Name, c.DNSNames, c.NameKey, c.Subject, c.Issuer, c.Serial,
-		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PEM, c.PublicKey).Scan(&id, &added)
+		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PEM, c.PublicKey,
+		c.IssuerHash, c.AuthorityKey, c.CAURL, c.SelfSigned).Scan(&id, &added)
 	if err == nil && added {
 		err = replaceReported(ctx, q, id, c)
 	}

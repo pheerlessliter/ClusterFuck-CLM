@@ -44,6 +44,7 @@ const (
 var Kind = integrations.Kind{
 	ID:          "aws",
 	Name:        "AWS Certificate Manager",
+	CA:          func(map[string]string) string { return "Amazon" },
 	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS, except validation records in Route 53 once you turn that on.",
 	Permissions: []integrations.Permission{
 		{Name: "acm:ListCertificates, acm:DescribeCertificate, acm:GetCertificate", Why: "Reads the certificates and what uses them.", When: "you read accounts one by one or through a role"},
