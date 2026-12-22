@@ -177,6 +177,7 @@ paths:
         - $ref: "#/components/parameters/CertificateOwner"
         - $ref: "#/components/parameters/CertificateUnowned"
         - $ref: "#/components/parameters/CertificateLocationUnknown"
+        - $ref: "#/components/parameters/CertificateWithoutRevoked"
         - $ref: "#/components/parameters/CertificateSort"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -206,6 +207,7 @@ paths:
         - $ref: "#/components/parameters/CertificateOwner"
         - $ref: "#/components/parameters/CertificateUnowned"
         - $ref: "#/components/parameters/CertificateLocationUnknown"
+        - $ref: "#/components/parameters/CertificateWithoutRevoked"
         - $ref: "#/components/parameters/CertificateSort"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
@@ -222,6 +224,8 @@ paths:
       tags: [Certificates]
       summary: Inventory counts
       x-min-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/CertificateWithoutRevoked"
       responses:
         "200":
           description: OK
@@ -1507,6 +1511,13 @@ components:
       in: query
       description: Only certificates not currently seen at any location
       schema: { type: boolean }
+    CertificateWithoutRevoked:
+      name: withoutRevoked
+      in: query
+      description: |
+        Leave out revoked certificates that are not seen at any location. One that is
+        still being served always stays, because browsers can reject it.
+      schema: { type: boolean, default: false }
     CertificateSort:
       name: sort
       in: query
@@ -1687,7 +1698,7 @@ components:
         name: { type: string, description: Name of its first certificate }
         dnsNames: { type: array, items: { type: string } }
         certificates: { type: array, items: { $ref: "#/components/schemas/Certificate" }, description: "Those that match the filters. Replaced ones are last, and those seen at a location first" }
-        otherCount: { type: integer, description: Certificates for the same names that do not match the filters }
+        otherCount: { type: integer, description: "Certificates for the same names that do not match the filters, not counting those that `withoutRevoked` leaves out" }
     CertificateGroupPage:
       type: object
       required: [items, total, certificateTotal]
@@ -1870,7 +1881,7 @@ components:
         total: { type: integer }
         expired: { type: integer }
         expiring: { type: integer }
-        revoked: { type: integer, description: Leaves out revoked certificates that have been replaced }
+        revoked: { type: integer, description: Leaves out revoked certificates that have been replaced. `withoutRevoked` does not change this }
         unowned: { type: integer }
         locationUnknown: { type: integer }
         locations: { type: integer }

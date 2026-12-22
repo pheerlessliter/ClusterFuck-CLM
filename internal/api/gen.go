@@ -826,7 +826,7 @@ type CertificateGroup struct {
 	// Name Name of its first certificate
 	Name string `json:"name"`
 
-	// OtherCount Certificates for the same names that do not match the filters
+	// OtherCount Certificates for the same names that do not match the filters, not counting those that `withoutRevoked` leaves out
 	OtherCount int `json:"otherCount"`
 }
 
@@ -990,7 +990,7 @@ type CertificateSummary struct {
 	LocationUnknown    int `json:"locationUnknown"`
 	Locations          int `json:"locations"`
 
-	// Revoked Leaves out revoked certificates that have been replaced
+	// Revoked Leaves out revoked certificates that have been replaced. `withoutRevoked` does not change this
 	Revoked int `json:"revoked"`
 	Total   int `json:"total"`
 	Unowned int `json:"unowned"`
@@ -1952,6 +1952,9 @@ type CertificateStatusIs = CertificateStatus
 // CertificateUnowned defines model for CertificateUnowned.
 type CertificateUnowned = bool
 
+// CertificateWithoutRevoked defines model for CertificateWithoutRevoked.
+type CertificateWithoutRevoked = bool
+
 // Id defines model for Id.
 type Id = openapi_types.UUID
 
@@ -2038,9 +2041,13 @@ type ListCertificatesParams struct {
 
 	// LocationUnknown Only certificates not currently seen at any location
 	LocationUnknown *CertificateLocationUnknown `form:"locationUnknown,omitempty" json:"locationUnknown,omitempty"`
-	Sort            *CertificateSort            `form:"sort,omitempty" json:"sort,omitempty"`
-	Limit           *Limit                      `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset          *Offset                     `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// WithoutRevoked Leave out revoked certificates that are not seen at any location. One that is
+	// still being served always stays, because browsers can reject it.
+	WithoutRevoked *CertificateWithoutRevoked `form:"withoutRevoked,omitempty" json:"withoutRevoked,omitempty"`
+	Sort           *CertificateSort           `form:"sort,omitempty" json:"sort,omitempty"`
+	Limit          *Limit                     `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset         *Offset                    `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListCertificateGroupsParams defines parameters for ListCertificateGroups.
@@ -2058,14 +2065,25 @@ type ListCertificateGroupsParams struct {
 
 	// LocationUnknown Only certificates not currently seen at any location
 	LocationUnknown *CertificateLocationUnknown `form:"locationUnknown,omitempty" json:"locationUnknown,omitempty"`
-	Sort            *CertificateSort            `form:"sort,omitempty" json:"sort,omitempty"`
-	Limit           *Limit                      `form:"limit,omitempty" json:"limit,omitempty"`
-	Offset          *Offset                     `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// WithoutRevoked Leave out revoked certificates that are not seen at any location. One that is
+	// still being served always stays, because browsers can reject it.
+	WithoutRevoked *CertificateWithoutRevoked `form:"withoutRevoked,omitempty" json:"withoutRevoked,omitempty"`
+	Sort           *CertificateSort           `form:"sort,omitempty" json:"sort,omitempty"`
+	Limit          *Limit                     `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset         *Offset                    `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ImportCertificatesJSONBody defines body for ImportCertificates for application/json ContentType.
 type ImportCertificatesJSONBody struct {
 	Pem string `json:"pem"`
+}
+
+// GetCertificateSummaryParams defines parameters for GetCertificateSummary.
+type GetCertificateSummaryParams struct {
+	// WithoutRevoked Leave out revoked certificates that are not seen at any location. One that is
+	// still being served always stays, because browsers can reject it.
+	WithoutRevoked *CertificateWithoutRevoked `form:"withoutRevoked,omitempty" json:"withoutRevoked,omitempty"`
 }
 
 // SetCertificateOwnerJSONBody defines body for SetCertificateOwner for application/json ContentType.
@@ -2406,7 +2424,7 @@ type ServerInterface interface {
 	ListIssuers(w http.ResponseWriter, r *http.Request)
 	// GetCertificateSummary Inventory counts
 	// (GET /certificates/summary)
-	GetCertificateSummary(w http.ResponseWriter, r *http.Request)
+	GetCertificateSummary(w http.ResponseWriter, r *http.Request, params GetCertificateSummaryParams)
 	// GetCertificate One certificate and everywhere it has been seen
 	// (GET /certificates/{id})
 	GetCertificate(w http.ResponseWriter, r *http.Request, id Id)
@@ -3011,6 +3029,19 @@ func (siw *ServerInterfaceWrapper) ListCertificates(w http.ResponseWriter, r *ht
 		return
 	}
 
+	// ------------- Optional query parameter "withoutRevoked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "withoutRevoked", r.URL.Query(), &params.WithoutRevoked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "withoutRevoked"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "withoutRevoked", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "sort" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -3135,6 +3166,19 @@ func (siw *ServerInterfaceWrapper) ListCertificateGroups(w http.ResponseWriter, 
 		return
 	}
 
+	// ------------- Optional query parameter "withoutRevoked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "withoutRevoked", r.URL.Query(), &params.WithoutRevoked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "withoutRevoked"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "withoutRevoked", Err: err})
+		}
+		return
+	}
+
 	// ------------- Optional query parameter "sort" -------------
 
 	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
@@ -3216,8 +3260,27 @@ func (siw *ServerInterfaceWrapper) ListIssuers(w http.ResponseWriter, r *http.Re
 // GetCertificateSummary operation middleware
 func (siw *ServerInterfaceWrapper) GetCertificateSummary(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCertificateSummaryParams
+
+	// ------------- Optional query parameter "withoutRevoked" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "withoutRevoked", r.URL.Query(), &params.WithoutRevoked, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "withoutRevoked"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "withoutRevoked", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetCertificateSummary(w, r)
+		siw.Handler.GetCertificateSummary(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -5474,6 +5537,7 @@ func (response ListIssuersdefaultJSONResponse) VisitListIssuersResponse(w http.R
 }
 
 type GetCertificateSummaryRequestObject struct {
+	Params GetCertificateSummaryParams
 }
 
 type GetCertificateSummaryResponseObject interface {
@@ -8408,8 +8472,10 @@ func (sh *strictHandler) ListIssuers(w http.ResponseWriter, r *http.Request) {
 }
 
 // GetCertificateSummary operation middleware
-func (sh *strictHandler) GetCertificateSummary(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) GetCertificateSummary(w http.ResponseWriter, r *http.Request, params GetCertificateSummaryParams) {
 	var request GetCertificateSummaryRequestObject
+
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.GetCertificateSummary(ctx, request.(GetCertificateSummaryRequestObject))

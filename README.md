@@ -67,6 +67,8 @@ and `data`, which holds the master key.
   served, with the first one to end. For each certificate you see how many
   sources see it live: hostname checks, each scanner and each platform. A CA, an import or a
   public log only shows that it exists.
+- **Revoked certificates are out of the way** unless something still serves them. The
+  Revoked view on the Certificates page has them all.
 - **Hostname checks look at what is served.** Each connects like a browser,
   then asks for ECDSA and RSA certificates separately, and reports anything a
   browser would object to. A failed connection never marks a certificate as gone.

@@ -3,7 +3,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
-import { Dialog, ErrorNote, every, formatDate, fromNow, intervals, Pager } from "./ui";
+import { Dialog, ErrorNote, every, formatDate, fromNow, intervals, Pager, SearchBox } from "./ui";
 
 type Integration = Schemas["Integration"];
 type Kind = Schemas["IntegrationKind"];
@@ -324,13 +324,12 @@ export function Domains() {
         <h1>Domains</h1>
       </div>
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search domains"
+        <SearchBox
+          label="Search domains"
           placeholder="Search domain, DNS provider or account"
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
+          onChange={(text) => {
+            setQ(text);
             setOffset(0);
           }}
         />

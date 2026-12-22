@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { api, call, type Schemas } from "./api";
 import { Bars, count, Parts, type Part, Ring, Split, Stack } from "./charts";
-import { ErrorNote, formatDate, fromNow, Pager } from "./ui";
+import { ErrorNote, formatDate, fromNow, Pager, SearchBox } from "./ui";
 
 const limit = 50;
 type Rotation = Schemas["Rotation"];
@@ -318,12 +318,11 @@ export function Findings() {
       </div>
       {why && <p className="intro">{why}</p>}
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search"
+        <SearchBox
+          label="Search"
           placeholder={certificates ? "Search name or issuer" : "Search name"}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
         />
         {check && check !== "manual_rotation" && (
           <select aria-label="Severity" value={query.severity ?? ""} onChange={(e) => set({ severity: e.target.value })}>
@@ -646,12 +645,11 @@ export function CaReports() {
 
       <h2 className="section">{ca ? `Reports about ${ca}` : "All reports"}</h2>
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search reports"
+        <SearchBox
+          label="Search reports"
           placeholder="Search CA, title or bug number"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
         />
         <select aria-label="Severity" value={query.severity ?? ""} onChange={(e) => set({ severity: e.target.value })}>
           <option value="">Any severity</option>
