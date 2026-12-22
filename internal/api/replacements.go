@@ -17,7 +17,7 @@ import (
 )
 
 func (s *Server) ListIssuers(ctx context.Context, _ ListIssuersRequestObject) (ListIssuersResponseObject, error) {
-	rows, err := s.Store.Query(ctx, `SELECT count(*), issuer FROM certificate_inventory WHERE status NOT IN ('expired', 'replaced')
+	rows, err := s.Store.Query(ctx, `SELECT count(*), issuer FROM certificate_inventory WHERE sha256 IS NOT NULL AND status NOT IN ('expired', 'replaced')
 		GROUP BY issuer ORDER BY count(*) DESC, issuer`)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func candidates(ctx context.Context, q store.Querier, in ReplacementScope) ([]ca
 				AND (m.integration_id IS NULL OR m.integration_id = i.id)
 			LIMIT 1) ca ON true
 		CROSS JOIN LATERAL (SELECT install_target(c.id) AS id) target
-		WHERE c.issuer = ANY ($1) AND c.status NOT IN ('expired', 'replaced') AND c.not_after > now()
+		WHERE c.issuer = ANY ($1) AND c.sha256 IS NOT NULL AND c.status NOT IN ('expired', 'replaced') AND c.not_after > now()
 			AND ($2::timestamptz IS NULL OR c.not_before < $2) AND (NOT $3 OR c.location_count > 0)
 		ORDER BY c.not_after, c.id`,
 		in.Issuers, in.IssuedBefore, in.InUseOnly != nil && *in.InUseOnly, integrations.IssuingSetting, integrations.IssuingOn)

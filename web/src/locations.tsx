@@ -117,7 +117,7 @@ function Serving({ items }: { items: Schemas["LocationCertificate"][] }) {
 
 export function Platforms() {
   const [params] = useSearchParams();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(params.get("q") ?? "");
   const [offset, setOffset] = useState(0);
   const [problem, setProblem] = useState(params.has("problem"));
   const query = { q: q || undefined, problem: problem || undefined, limit, offset };

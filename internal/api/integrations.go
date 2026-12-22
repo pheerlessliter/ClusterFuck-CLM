@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/worker"
 )
 
@@ -173,7 +174,10 @@ func (s *Server) UpdateIntegration(ctx context.Context, r UpdateIntegrationReque
 func (s *Server) DeleteIntegration(ctx context.Context, r DeleteIntegrationRequestObject) (DeleteIntegrationResponseObject, error) {
 	err := s.change(ctx, "integration.deleted", func(tx pgx.Tx) (name string, _ map[string]any, err error) {
 		err = tx.QueryRow(ctx, `DELETE FROM integrations WHERE id = $1 RETURNING name`, r.Id).Scan(&name)
-		return name, nil, err
+		if err != nil {
+			return "", nil, err
+		}
+		return name, nil, store.RemoveUnreported(ctx, tx)
 	})
 	return DeleteIntegration204Response{}, err
 }

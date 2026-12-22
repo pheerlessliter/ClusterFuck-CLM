@@ -240,7 +240,7 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
             {kind.alerts ? "Send alerts" : "Sync automatically"}
           </label>
         )}
-        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay."}</p>}
+        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay, unless it only described them."}</p>}
         <ErrorNote error={save.error ?? remove.error} />
         <span className="actions">
           <button className="primary" disabled={save.isPending}>

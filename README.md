@@ -57,7 +57,8 @@ and `data`, which holds the master key.
 ## How it thinks
 
 - **One certificate is one record**, identified by its SHA-256 fingerprint. A
-  scan and an import that find the same certificate add to that record.
+  scan and an import that find the same certificate add to that record. The one exception
+  is a certificate that a platform only describes; see [Integrations](#integrations).
 - **Hostname checks look at what is served.** Each connects like a browser,
   then asks for ECDSA and RSA certificates separately, and reports anything a
   browser would object to. A failed connection never marks a certificate as gone.
@@ -75,7 +76,7 @@ and `data`, which holds the master key.
 | Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
-| Cloudflare SSL/TLS | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
+| Cloudflare SSL/TLS | Its own certificates and the ones you uploaded: what each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
 | Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
 | IBM NS1 Connect, Cloudflare DNS | Which DNS zones it hosts |
@@ -151,8 +152,13 @@ no CA that the server trusts issued the certificate of the management interface,
 SHA-256 fingerprint. The whole running configuration is read, but only certificates and
 the names of what uses them are kept.
 
-Cloudflare and Netlify do not share the certificates themselves. To also get
-those into the inventory, add the hostnames on the Locations page.
+Cloudflare and Netlify describe the certificates that they serve, but do not share them.
+Those are in the inventory as "Reported by a platform", without a fingerprint or serial
+number. Once the same certificate comes in from a CA, an import or a hostname check, the
+two become one, so a certificate from HydrantID shows where Cloudflare serves it. They
+count as the same if the names, the exact second they end and the kind of signature (ECDSA
+or RSA) agree. If several certificates fit, such as after a reissue, nothing is guessed and
+they stay apart. A description disappears when the platform no longer lists it.
 
 Cloudflare is two integrations, because a partial zone has its certificates there and its
 DNS somewhere else. Connect the ones you use; they can share a token.

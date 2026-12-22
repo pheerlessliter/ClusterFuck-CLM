@@ -201,7 +201,7 @@ func (s *Server) UseWorkflowForTeam(ctx context.Context, r UseWorkflowForTeamReq
 		if err != nil {
 			return "", nil, err
 		}
-		rows, err := tx.Query(ctx, `SELECT id FROM certificate_inventory WHERE owner_team_id = $1 AND status NOT IN ('expired', 'replaced') ORDER BY id`, r.Body.TeamId)
+		rows, err := tx.Query(ctx, `SELECT id FROM certificate_inventory WHERE owner_team_id = $1 AND sha256 IS NOT NULL AND status NOT IN ('expired', 'replaced') ORDER BY id`, r.Body.TeamId)
 		if err != nil {
 			return "", nil, err
 		}

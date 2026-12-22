@@ -19,11 +19,11 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/worker"
 )
 
-const certificateColumns = `id, sha256, name, dns_names, issuer, serial, not_before, not_after, key_type,
+const certificateColumns = `id, COALESCE(sha256, ''), sha256 IS NULL, name, dns_names, issuer, serial, not_before, not_after, key_type,
 	status, owner_team_id, owner_name, location_count, first_seen`
 
 func certificateFields(c *Certificate, ownerID **uuid.UUID, ownerName **string) []any {
-	return []any{&c.Id, &c.Sha256, &c.Name, &c.DnsNames, &c.Issuer, &c.Serial, &c.NotBefore, &c.NotAfter, &c.KeyType,
+	return []any{&c.Id, &c.Sha256, &c.Reported, &c.Name, &c.DnsNames, &c.Issuer, &c.Serial, &c.NotBefore, &c.NotAfter, &c.KeyType,
 		&c.Status, ownerID, ownerName, &c.LocationCount, &c.FirstSeen}
 }
 
@@ -167,7 +167,7 @@ func (s *Server) SetCertificateOwner(ctx context.Context, r SetCertificateOwnerR
 		var name, sha string
 		var current *uuid.UUID
 		var from, to *string
-		err := tx.QueryRow(ctx, `SELECT name, sha256, owner_team_id, (SELECT name FROM teams WHERE id = owner_team_id)
+		err := tx.QueryRow(ctx, `SELECT name, COALESCE(sha256, ''), owner_team_id, (SELECT name FROM teams WHERE id = owner_team_id)
 			FROM certificates WHERE id = $1 FOR UPDATE`, r.Id).Scan(&name, &sha, &current, &from)
 		if err != nil {
 			return "", nil, err
