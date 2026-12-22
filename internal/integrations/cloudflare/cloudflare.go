@@ -1,5 +1,5 @@
 // Package cloudflare reads edge certificates and their renewals from
-// Cloudflare. It only reads. Cloudflare does not share the certificates
+// Cloudflare, and the DNS zones that it hosts. For certificates, it only reads. Cloudflare does not share the certificates
 // themselves, only what they cover and when they end.
 // API reference: https://developers.cloudflare.com/api/resources/ssl/subresources/certificate_packs/
 package cloudflare
@@ -21,8 +21,8 @@ import (
 
 var Kind = integrations.Kind{
 	ID:          "cloudflare",
-	Name:        "Cloudflare",
-	Description: "Reads edge certificates in every zone and shows renewals that are stuck. It changes nothing in Cloudflare.",
+	Name:        "Cloudflare SSL/TLS",
+	Description: "Reads edge certificates in every zone and shows renewals that are stuck. Works for partial zones too, with their DNS elsewhere. It changes nothing in Cloudflare.",
 	Permissions: []integrations.Permission{
 		{Name: "Zone: Zone: Read", Why: "Lists your zones."},
 		{Name: "Zone: SSL and Certificates: Read", Why: "Reads the edge certificates in each zone."},
@@ -31,9 +31,11 @@ var Kind = integrations.Kind{
 		{Name: "token", Label: "API token", Secret: true, Help: "It covers the zones you choose under Zone Resources. For zones in several accounts, choose All zones."},
 	},
 	Connect: func(s map[string]string) (any, error) {
-		return New("https://api.cloudflare.com/client/v4", s["token"]), nil
+		return New(api, s["token"]), nil
 	},
 }
+
+const api = "https://api.cloudflare.com/client/v4"
 
 type Client struct{ rest *rest.Client }
 
@@ -51,10 +53,15 @@ func New(base, token string) *Client {
 }
 
 type zone struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Status string `json:"status"`
-	Type   string `json:"type"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`
+	Type    string `json:"type"`
+	Account struct {
+		Name string `json:"name"`
+	} `json:"account"`
+	NameServers       []string `json:"name_servers"`
+	VanityNameServers []string `json:"vanity_name_servers"`
 }
 
 type pack struct {
@@ -91,14 +98,22 @@ func all[T any](ctx context.Context, c *Client, path, query string) (out []T, er
 	}
 }
 
-func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
+func (c *Client) zones(ctx context.Context) ([]zone, error) {
 	zones, err := all[zone](ctx, c, "/zones", "")
 	if err != nil {
-		return 0, fmt.Errorf("zones: %w", err)
+		return nil, fmt.Errorf("zones: %w", err)
 	}
 	if len(zones) == 0 {
-		// Cloudflare answers like this too when the token lacks Zone Read.
-		return 0, errors.New("the token cannot see any zones. Check that it has the permission Zone Read, and which zones it covers")
+		// "Healthy" with nothing in it would hide a token that covers no zones.
+		return nil, errors.New("the token cannot see any zones. Check that it has the permission Zone Read, and which zones it covers")
+	}
+	return zones, nil
+}
+
+func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
+	zones, err := c.zones(ctx)
+	if err != nil {
+		return 0, err
 	}
 	read := 0
 	unread := map[string]string{} // from the zone's ID to its name
@@ -119,10 +134,11 @@ func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), 
 		}
 		read++
 		for _, p := range packs {
-			if leftover(p, packs) {
-				continue
-			}
 			if d, ok := deployment(z, p, time.Now()); ok {
+				if leftover(p, packs) {
+					d.Unused = true
+					d.Renewal.Detail = "Cloudflare gave up on this one, but other certificates in the zone cover all of its names."
+				}
 				if err := save(d); err != nil {
 					return 0, err
 				}
@@ -218,6 +234,10 @@ func deployment(z zone, p pack, now time.Time) (d integrations.Deployment, ok bo
 		r.State, r.Detail = integrations.RenewalFailed, "Cloudflare gave up after "+step+" took too long."
 		if d.EndsAt == nil {
 			r.Detail += " It never got a certificate, and no other in this zone covers all of its names."
+		}
+		if z.Type == "partial" {
+			// https://developers.cloudflare.com/ssl/edge-certificates/universal-ssl/enable-universal-ssl/
+			r.Detail += " This zone's DNS is not at Cloudflare, so check there that the names point to Cloudflare or have its validation records."
 		}
 	case p.Status == "pending_validation" && z.Type != "full":
 		// Cloudflare can only validate by itself where it runs the DNS.

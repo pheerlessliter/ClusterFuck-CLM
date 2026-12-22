@@ -99,7 +99,7 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), ns1.Kind}
+	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), ns1.Kind, cloudflare.DNSKind}
 	kinds = append(kinds, webhook.Kinds(scanner.Control, scanner.AllowLocal)...)
 
 	resolver, dnsServers := net.DefaultResolver, dnshost.SystemServers()

@@ -72,7 +72,7 @@ func TestDeployments(t *testing.T) {
 	}
 	want := map[string]integrations.RenewalState{
 		"healthy": "idle", "late": "failed", "short": "idle", "uploaded": "idle", "error": "failed", "gaveup": "failed", "waiting": "needs_action",
-		"works": "idle", "exposed": "failed",
+		"works": "idle", "exposed": "failed", "leftover": "failed",
 	}
 	if len(got) != len(want) {
 		t.Errorf("got %d deployments: %v", len(got), got)
@@ -84,6 +84,12 @@ func TestDeployments(t *testing.T) {
 	}
 	if d := got["healthy"]; d.EndsAt == nil || d.EndsAt.UTC().Format(time.RFC3339) != in(60) || !d.Renewal.Automatic || d.Name != "healthy.example" {
 		t.Errorf("got %+v", d)
+	}
+	if !got["leftover"].Unused || got["exposed"].Unused || got["gaveup"].Unused {
+		t.Error("only the leftover is covered by another certificate")
+	}
+	if d := got["exposed"].Renewal.Detail; !strings.Contains(d, "never got a certificate") || !strings.Contains(d, "DNS is not at Cloudflare") {
+		t.Errorf("got %s", d)
 	}
 	if got["uploaded"].Renewal.Automatic || got["error"].Renewal.Detail != "Domain validation failed: CAA forbids it." {
 		t.Errorf("got %+v and %+v", got["uploaded"], got["error"])
