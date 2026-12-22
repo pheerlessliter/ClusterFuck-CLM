@@ -21,6 +21,16 @@ export function fromNow(iso: string) {
   return "just now";
 }
 
+/** Such as "every 6 hours". */
+export function every(minutes: number) {
+  const [size, unit] = [[1440, "day"] as const, [60, "hour"] as const].find(([s]) => minutes % s === 0) ?? [1, "minute"];
+  const n = minutes / size;
+  return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`;
+}
+
+/** Choices for how often something runs, in minutes. */
+export const intervals = [5, 15, 30, 60, 120, 240, 360, 720, 1440, 2880, 10080, 20160, 43200];
+
 export function ErrorNote({ error }: { error: Error | null }) {
   return error ? (
     <p className="error" role="alert">

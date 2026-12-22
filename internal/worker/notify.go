@@ -32,8 +32,8 @@ type finding struct {
 // notify sends one message with everything that is new, got worse, or was
 // fixed since the last one. It says nothing if nothing changed.
 func (w *Worker) notify(ctx context.Context, id uuid.UUID, to integrations.Notifier) error {
-	rows, err := w.Store.Query(ctx, `SELECT key, kind, id, title, detail, ends_at, revoked, stage FROM alerts
-		WHERE id <> $1 ORDER BY stage DESC, ends_at NULLS LAST, title`, id)
+	rows, err := w.Store.Query(ctx, `SELECT key, kind, id, title, detail, ends_at, revoked, stage
+		FROM (SELECT * FROM alerts UNION ALL SELECT * FROM scanner_alerts) a WHERE id <> $1 ORDER BY stage DESC, ends_at NULLS LAST, title`, id)
 	if err != nil {
 		return err
 	}
@@ -156,7 +156,7 @@ func (w *Worker) link(f finding) string {
 	}
 	path := map[string]string{
 		"certificate": "/certificates/" + f.ID.String(), "request": "/certificates/" + f.ID.String(), "override": "/certificates/" + f.ID.String(), "deployment": "/locations/platforms?problem=1",
-		"replacement": "/replacements/" + f.ID.String(), "location": "/locations", "domain": "/domains", "integration": "/integrations",
+		"replacement": "/replacements/" + f.ID.String(), "location": "/locations", "domain": "/domains", "integration": "/integrations", "scanner": "/scanners",
 	}[f.Kind]
 	return strings.TrimSuffix(w.PublicURL, "/") + path
 }

@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router";
 import { Account, Activity, People } from "./access";
 import { atLeast, queryClient } from "./api";
-import { Hostnames, Platforms } from "./locations";
+import { Hostnames, Platforms, Scanned } from "./locations";
 import { Domains, Integrations } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
 import { ReplacementPage } from "./replacements";
+import { Scanners } from "./scanners";
 import { SignIn, signOut, useMeta, useSession } from "./session";
 import "./style.css";
 import { ErrorNote } from "./ui";
@@ -41,6 +42,7 @@ function App() {
           <NavLink to="/domains">Domains</NavLink>
           <NavLink to="/workflows">Workflows</NavLink>
           <NavLink to="/integrations">Integrations</NavLink>
+          <NavLink to="/scanners">Scanners</NavLink>
           <NavLink to="/teams">Teams</NavLink>
           {atLeast(me.role, "operator") && <NavLink to="/activity">Activity</NavLink>}
         </nav>
@@ -57,9 +59,11 @@ function App() {
         <Route path="/replacements/:id" element={<ReplacementPage />} />
         <Route path="/locations" element={<Hostnames />} />
         <Route path="/locations/platforms" element={<Platforms />} />
+        <Route path="/locations/scanned" element={<Scanned />} />
         <Route path="/domains" element={<Domains />} />
         <Route path="/workflows" element={<Workflows />} />
         <Route path="/integrations" element={<Integrations />} />
+        <Route path="/scanners" element={<Scanners />} />
         <Route path="/teams" element={<People />} />
         {atLeast(me.role, "operator") && <Route path="/activity" element={<Activity />} />}
         <Route path="/account" element={<Account />} />

@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
-import { Dialog, ErrorNote, formatDate, fromNow, Pager } from "./ui";
+import { Dialog, ErrorNote, every, formatDate, fromNow, intervals, Pager } from "./ui";
 
 type Integration = Schemas["Integration"];
 type Kind = Schemas["IntegrationKind"];
@@ -18,15 +18,6 @@ const useIntegrations = () =>
     queryFn: () => call(api.GET("/integrations")),
     refetchInterval: (s) => (s.state.data?.some((i) => i.syncing) ? 2000 : 30_000),
   });
-
-/** Such as "every hour" or "every 6 hours". */
-function every(minutes: number) {
-  const [size, unit] = [[1440, "day"] as const, [60, "hour"] as const].find(([s]) => minutes % s === 0) ?? [1, "minute"];
-  const n = minutes / size;
-  return n === 1 ? `every ${unit}` : `every ${n} ${unit}s`;
-}
-
-const intervals = [5, 15, 30, 60, 120, 240, 360, 720, 1440, 2880, 10080, 20160, 43200];
 
 /** When it syncs, for one that is turned on. */
 function schedule(i: Integration, kind?: Kind) {

@@ -4,7 +4,7 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
+scanners for internal networks, teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
 Cloudflare, Netlify, AWS, NS1 and Palo Alto Networks integrations, and a watch on the
 public Certificate Transparency logs. It can request and
 renew certificates from HydrantID, DigiCert and Let's Encrypt, and install the renewed
@@ -197,6 +197,43 @@ service of SSLMate, which gets to see your list of domains.
 Removing a domain from the list, or disconnecting, also removes the certificates that nothing
 else knows and no team owns.
 
+## Scanners
+
+Optional. A scanner is a small container that you run inside a network, to find out which
+servers there use your certificates. Run one in each network segment that you want to search.
+It asks this server for work and reports what it found, so the segment only has to allow
+connections from the scanner to this server, not the other way round.
+
+1. An admin adds it on the Scanners page: which addresses, which ports, how often, and how
+   many connections to start each second.
+2. That shows a stack to paste into Portainer, or to run with `docker compose`, with a token
+   in it. [`compose.scanner.yaml`](compose.scanner.yaml) is the same, with the settings below.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CLM_URL` | required | The address of this server, as seen from there. Use HTTPS, or others on the network can read the token |
+| `CLM_SCANNER_TOKEN` | required | Shown when you add the scanner. Or put it in a file and set `CLM_SCANNER_TOKEN_FILE` |
+| `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, if one of those issued the certificate of `CLM_URL` |
+
+What it finds is under Locations, and on the page of each certificate. A certificate is matched
+by its fingerprint, so one from a CA, an import or a platform shows the servers that use it.
+Certificates that are new here are added, except self-signed ones. You can also add those, or
+none. What is left out is still listed under Locations, but gets no alerts.
+
+- It connects to each address and port and starts a TLS handshake, nothing more. It does not
+  sign in or send data. Even so, ask whoever runs the network first: this can set off alarms.
+- It asks without a hostname and with the name that the network's DNS has for the address. A server
+  with many sites on one address can have more certificates than that. Add those as hostnames.
+- Services that only switch to TLS later, such as SMTP on port 25 or PostgreSQL, are not found.
+- Ports 9100 to 9107 are left out unless you list them one by one, because printers print what
+  they receive there.
+- If a firewall or proxy in between answers for every address, each of them shows up as a server
+  with its certificate. Run the scanner on the other side of it.
+- A server counts as gone after three complete scans in a row that did not find it.
+- A scanner that restarts carries on where it was. You get an alert if one has not connected for
+  6 hours.
+- Its token can only fetch its own work and report on the addresses that it was given.
+
 ## Requests and renewals
 
 Off until an admin sets **Request and renew certificates** to `on` for an
@@ -360,6 +397,7 @@ is no longer a problem. It gets nothing when nothing changed.
 | Domain validations | On the same days as certificates |
 | Hostnames | When the certificate served is wrong, or two checks in a row cannot connect |
 | Integrations | When a problem with syncing lasts for 6 hours |
+| Scanners | After 6 hours without a connection |
 
 Certificates that nothing uses, or that have been replaced, are left out. Set
 `CLM_PUBLIC_URL` to get links in the messages.
@@ -373,8 +411,8 @@ For Slack, create an app with an
 | --- | --- |
 | Viewer | See everything except users and the activity log |
 | Member | Also import, add hostnames, request certificates, and renew, approve or hand over what their teams own |
-| Operator | Also request for any team, approve for any team, set the owner of any certificate, start a sync, and read the activity log |
-| Admin | Also manage users, teams and integrations |
+| Operator | Also request for any team, approve for any team, set the owner of any certificate, start a sync or a scan, and read the activity log |
+| Admin | Also manage users, teams, integrations and scanners |
 
 Finding or importing a certificate does not make you its owner. An operator
 assigns the first owner, because owners can renew
@@ -431,7 +469,7 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |
-| `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks of, and webhooks to, loopback and link-local addresses, and webhooks without HTTPS |
+| `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks and scans of, and webhooks to, loopback and link-local addresses, and webhooks without HTTPS |
 
 The server speaks plain HTTP. Put it behind a load balancer or reverse proxy
 that handles HTTPS.
@@ -441,7 +479,7 @@ that handles HTTPS.
 You need Go 1.27, Node 22 and a PostgreSQL server.
 
 ```sh
-make            # generate code, build the UI, build bin/clm
+make            # generate code, build the UI, build bin/clm and bin/scanner
 make test       # needs TEST_DATABASE_URL
 cd web && npm run dev   # UI with live reload, against a server on :8080
 ```

@@ -22,6 +22,7 @@ h2 { font-size: 19px; }
 h3 { font-size: 15px; margin-top: 24px; }
 small { display: block; color: var(--muted); font-size: 13px; }
 .muted { color: var(--muted); }
+pre { margin: 0; max-width: 100%; overflow-x: auto; }
 .code, code { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
 
 main { max-width: 1240px; margin: 0 auto; padding: 32px max(16px, 3vw) 64px; }

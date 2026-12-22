@@ -43,6 +43,8 @@ type Server struct {
 	// SecureCookies must be on whenever the site is served over HTTPS.
 	SecureCookies bool
 	SSO           *auth.SSO // nil without single sign-on
+	// ScanLocal lets scanners look at loopback and link-local addresses.
+	ScanLocal bool
 
 	signIns auth.Throttle
 }
@@ -73,7 +75,13 @@ func (s *Server) Handler() (http.Handler, error) {
 		Options: openapi3filter.Options{
 			// Runs before the body is read, so strangers cannot make the
 			// server parse large requests.
-			AuthenticationFunc: func(ctx context.Context, _ *openapi3filter.AuthenticationInput) error {
+			AuthenticationFunc: func(ctx context.Context, in *openapi3filter.AuthenticationInput) error {
+				if in.SecuritySchemeName == forScanners {
+					if scannerFrom(ctx) == nil {
+						return errSignedOut
+					}
+					return nil
+				}
 				if identityFrom(ctx) == nil {
 					return errSignedOut
 				}
@@ -160,6 +168,10 @@ func minimumRoles(spec *openapi3.T) (map[string]string, error) {
 		for method, op := range item.Operations() {
 			role, _ := op.Extensions["x-min-role"].(string)
 			open := op.Security != nil && len(*op.Security) == 0
+			if role == forScanners && op.Security != nil && len(*op.Security) == 1 && (*op.Security)[0][forScanners] != nil {
+				roles[strings.ToUpper(op.OperationID[:1])+op.OperationID[1:]] = role
+				continue
+			}
 			if role != "public" && !Role(role).Valid() || open != (role == "public") {
 				return nil, fmt.Errorf("%s %s: x-min-role %q is missing, unknown or does not match its security", method, path, role)
 			}
@@ -177,7 +189,11 @@ func requireRole(roles map[string]string) StrictMiddlewareFunc {
 			if !ok {
 				return nil, fmt.Errorf("operation %s has no minimum role", operation)
 			}
-			if role != "public" {
+			if role == forScanners {
+				if scannerFrom(ctx) == nil {
+					return nil, errSignedOut
+				}
+			} else if role != "public" {
 				id := identityFrom(ctx)
 				if id == nil {
 					return nil, errSignedOut
@@ -214,6 +230,7 @@ type contextKey int
 const (
 	identityKey contextKey = iota
 	clientKey
+	scannerKey
 )
 
 func identityFrom(ctx context.Context) *identity {
@@ -231,7 +248,11 @@ func (s *Server) identify(next http.Handler) http.Handler {
 
 		var id *identity
 		var err error
-		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		if bearer, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && strings.HasPrefix(bearer, scannerPrefix) {
+			var scanner *uuid.UUID
+			scanner, err = s.fromScannerToken(ctx, bearer)
+			ctx = context.WithValue(ctx, scannerKey, scanner)
+		} else if ok {
 			id, err = s.fromToken(ctx, bearer)
 		} else if cookie, cerr := r.Cookie(sessionCookie); cerr == nil {
 			id, err = s.fromSession(ctx, cookie.Value)

@@ -53,6 +53,15 @@ func completePrecertificate(ctx context.Context, q Querier, c *certs.Certificate
 	return id, err
 }
 
+// CompleteLogged is SaveCertificate for a certificate that must not be added.
+// It returns pgx.ErrNoRows if not even its precertificate is known.
+func CompleteLogged(ctx context.Context, tx pgx.Tx, c *certs.Certificate) (id uuid.UUID, err error) {
+	if err := lockIssuance(ctx, tx, c); err != nil {
+		return uuid.Nil, err
+	}
+	return completePrecertificate(ctx, tx, c)
+}
+
 // SaveLogged records that a log has a certificate.
 func SaveLogged(ctx context.Context, q Querier, certificate, integration uuid.UUID) error {
 	_, err := q.Exec(ctx, `

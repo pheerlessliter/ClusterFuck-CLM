@@ -106,7 +106,7 @@ func (s *Server) GetCertificateSummary(ctx context.Context, _ GetCertificateSumm
 	err := s.Store.QueryRow(ctx, `
 		SELECT count(*), count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'expiring'), count(*) FILTER (WHERE status = 'revoked'),
 		       count(*) FILTER (WHERE owner_team_id IS NULL), count(*) FILTER (WHERE location_count = 0),
-		       (SELECT count(*) FROM locations), (SELECT count(*) FROM locations WHERE problem IS NOT NULL),
+		       (SELECT count(*) FROM locations WHERE scanner_id IS NULL), (SELECT count(*) FROM locations WHERE problem IS NOT NULL),
 		       (SELECT count(*) FROM deployment_inventory), (SELECT count(*) FROM deployment_inventory WHERE problem)
 		FROM certificate_inventory`).
 		Scan(&out.Total, &out.Expired, &out.Expiring, &out.Revoked, &out.Unowned, &out.LocationUnknown, &out.Locations, &out.LocationProblems,
@@ -127,8 +127,8 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	out.CanSetOwner = identityFrom(ctx).canSetOwner(ownerID)
 
 	rows, err := s.Store.Query(ctx, `
-		SELECT s.source, s.location_id, l.host, l.port, s.deployment_id, d.name, i.name, s.first_seen, s.last_seen, s.current, COALESCE(d.in_use, true)
-		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN integrations i ON i.id = s.integration_id
+		SELECT s.source, s.location_id, l.host, l.port, COALESCE(l.dns_name, ''), n.name, s.deployment_id, d.name, i.name, s.first_seen, s.last_seen, s.current, COALESCE(d.in_use, true)
+		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN scanners n ON n.id = l.scanner_id LEFT JOIN integrations i ON i.id = s.integration_id
 			LEFT JOIN deployments d ON d.id = s.deployment_id
 		WHERE s.certificate_id = $1 ORDER BY s.current DESC, s.last_seen DESC`, r.Id)
 	if err != nil {
@@ -137,7 +137,7 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	sightings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (x Sighting, err error) {
 		var host *string
 		var port *int
-		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.DeploymentId, &x.Location, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current, &x.InUse)
+		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.DnsName, &x.Scanner, &x.DeploymentId, &x.Location, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current, &x.InUse)
 		if host != nil {
 			where := net.JoinHostPort(*host, strconv.Itoa(*port))
 			x.Location = &where
@@ -233,7 +233,7 @@ func (s *Server) ListLocations(ctx context.Context, r ListLocationsRequestObject
 	if r.Params.Q != nil {
 		q = strings.ToLower(contains(*r.Params.Q))
 	}
-	const from = ` FROM locations l WHERE l.host LIKE $1 AND ($2::boolean IS NULL OR (l.problem IS NOT NULL) = $2)`
+	const from = ` FROM locations l WHERE l.scanner_id IS NULL AND l.host LIKE $1 AND ($2::boolean IS NULL OR (l.problem IS NOT NULL) = $2)`
 	var out LocationPage
 	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, q, r.Params.Problem).Scan(&out.Total); err != nil {
 		return nil, err
@@ -342,7 +342,7 @@ func (s *Server) DeleteLocation(ctx context.Context, r DeleteLocationRequestObje
 		var host string
 		var port int
 		var createdBy *uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT host, port, created_by FROM locations WHERE id = $1 FOR UPDATE`, r.Id).Scan(&host, &port, &createdBy); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT host, port, created_by FROM locations WHERE id = $1 AND scanner_id IS NULL FOR UPDATE`, r.Id).Scan(&host, &port, &createdBy); err != nil {
 			return "", nil, err
 		}
 		if !identityFrom(ctx).canDeleteLocation(createdBy) {
@@ -363,7 +363,7 @@ func scanJob(row pgx.CollectableRow) (j Job, err error) {
 func (s *Server) CheckLocation(ctx context.Context, r CheckLocationRequestObject) (CheckLocationResponseObject, error) {
 	// Returns the check already waiting for this location if there is one.
 	rows, err := s.Store.Query(ctx, `
-		INSERT INTO jobs (kind, location_id) SELECT $2, id FROM locations WHERE id = $1
+		INSERT INTO jobs (kind, location_id) SELECT $2, id FROM locations WHERE id = $1 AND scanner_id IS NULL
 		ON CONFLICT (location_id) WHERE status IN ('queued', 'running') DO UPDATE SET kind = EXCLUDED.kind
 		RETURNING `+jobColumns, r.Id, worker.KindCheckLocation)
 	if err != nil {

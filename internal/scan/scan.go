@@ -11,6 +11,8 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -156,9 +158,13 @@ func (s *Scanner) handshake(ctx context.Context, host string, port int, cfg *tls
 		return nil, err
 	}
 	defer conn.Close()
+	return hello(ctx, conn, host, cfg)
+}
 
+// hello returns the certificates that the other side sends. The name can be empty.
+func hello(ctx context.Context, conn net.Conn, name string, cfg *tls.Config) ([]*x509.Certificate, error) {
 	var chain []*x509.Certificate
-	cfg.ServerName = host
+	cfg.ServerName = name
 	// Verification happens afterwards: a bad certificate must be recorded,
 	// not just rejected. Nothing is sent over the connection.
 	cfg.InsecureSkipVerify = true
@@ -168,8 +174,66 @@ func (s *Scanner) handshake(ctx context.Context, host string, port int, cfg *tls
 		chain = state.PeerCertificates
 		return nil
 	}
-	err = tls.Client(conn, cfg).HandshakeContext(ctx)
+	err := tls.Client(conn, cfg).HandshakeContext(ctx)
 	return chain, err
+}
+
+// Find returns the distinct leaf certificates at an address in a network that
+// is being searched. Most addresses have nothing, so it gives up on those
+// after the shorter time given. Servers can keep a certificate for one name
+// only, so it also asks for the name that lookUp finds.
+func (s *Scanner) Find(ctx context.Context, address netip.AddrPort, connect time.Duration, lookUp func(context.Context, netip.Addr) string) (found []*x509.Certificate, name string) {
+	try := func(name string, cfg *tls.Config) error {
+		dialer := net.Dialer{Control: s.Control, Timeout: connect}
+		conn, err := dialer.DialContext(ctx, "tcp", address.String())
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		ctx, cancel := context.WithTimeout(ctx, s.Timeout)
+		defer cancel()
+		chain, err := hello(ctx, conn, name, cfg)
+		if len(chain) == 0 {
+			return err
+		}
+		if !slices.ContainsFunc(found, chain[0].Equal) {
+			found = append(found, chain[0])
+		}
+		return nil
+	}
+	configs := func() []*tls.Config {
+		return []*tls.Config{
+			{MinVersion: tls.VersionTLS10},
+			{MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS12, CipherSuites: ecdsaSuites},
+			{MinVersion: tls.VersionTLS10, MaxVersion: tls.VersionTLS12, CipherSuites: rsaSuites},
+		}
+	}
+	for i, cfg := range configs() {
+		err := try("", cfg)
+		// Old devices may refuse the first attempt but not the others. If
+		// this is something else than TLS, there is no point in going on.
+		if i == 0 && err != nil && !speaksTLS(err) {
+			return nil, ""
+		}
+	}
+	if name = lookUp(ctx, address.Addr()); name != "" {
+		for _, cfg := range configs() {
+			try(name, cfg)
+		}
+	}
+	return found, name
+}
+
+func speaksTLS(err error) bool {
+	var op *net.OpError
+	var record tls.RecordHeaderError
+	switch {
+	case errors.As(err, &record), errors.Is(err, context.DeadlineExceeded), errors.Is(err, os.ErrDeadlineExceeded):
+		return false
+	case errors.As(err, &op):
+		return op.Op == "remote error" || op.Op == "local error"
+	}
+	return !errors.Is(err, io.EOF)
 }
 
 var errLocal = errors.New("local addresses are not allowed")

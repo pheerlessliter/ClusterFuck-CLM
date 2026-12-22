@@ -3,8 +3,11 @@ package scan_test
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"net"
+	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,5 +113,59 @@ func TestCheckFailures(t *testing.T) {
 	l.Close()
 	if res := open.Check(context.Background(), "localhost", port); !strings.Contains(res.Problem, "refused") {
 		t.Errorf("closed port: %q", res.Problem)
+	}
+}
+
+func TestFind(t *testing.T) {
+	ca := testcert.NewCA(t)
+	s := &scan.Scanner{Timeout: 500 * time.Millisecond, AllowLocal: true}
+	noName := func(context.Context, netip.Addr) string { return "" }
+	named := func(context.Context, netip.Addr) string { return "app.internal" }
+	find := func(port int, lookUp func(context.Context, netip.Addr) string) int {
+		found, _ := s.Find(context.Background(), netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port)), time.Second, lookUp)
+		return len(found)
+	}
+	ecdsa, rsa := ca.Issue(t, testcert.Options{Names: []string{"a.internal"}}), ca.Issue(t, testcert.Options{Names: []string{"a.internal"}, RSA: true})
+	both := serve(t, &tls.Config{Certificates: []tls.Certificate{ecdsa, rsa}})
+	if n := find(both, noName); n != 2 {
+		t.Errorf("both kinds: found %d", n)
+	}
+	strict := serve(t, &tls.Config{GetCertificate: func(h *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if h.ServerName != "app.internal" {
+			return nil, errors.New("unknown name")
+		}
+		return &ecdsa, nil
+	}})
+	if n := find(strict, noName); n != 0 {
+		t.Errorf("without a name: found %d", n)
+	}
+	if n := find(strict, named); n != 1 {
+		t.Errorf("with a name: found %d", n)
+	}
+	old := serve(t, &tls.Config{Certificates: []tls.Certificate{rsa}, MaxVersion: tls.VersionTLS12, CipherSuites: []uint16{tls.TLS_RSA_WITH_AES_128_CBC_SHA}})
+	if n := find(old, noName); n != 1 {
+		t.Errorf("old device: found %d", n)
+	}
+
+	// Something that is not TLS is left alone after one connection.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	var connections atomic.Int32
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			c.Write([]byte("SSH-2.0-test\r\n"))
+			c.Close()
+		}
+	}()
+	if n := find(l.Addr().(*net.TCPAddr).Port, named); n != 0 || connections.Load() != 1 {
+		t.Errorf("not TLS: found %d after %d connections", n, connections.Load())
 	}
 }

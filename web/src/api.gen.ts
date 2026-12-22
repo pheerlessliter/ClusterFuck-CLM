@@ -764,6 +764,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/scanners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List scanners */
+        get: operations["listScanners"];
+        put?: never;
+        /**
+         * Add a scanner
+         * @description A scanner is a small program that you run inside a network. The first
+         *     scan starts as soon as it connects with the token, which is only shown
+         *     here.
+         */
+        post: operations["createScanner"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scanners/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One scanner */
+        get: operations["getScanner"];
+        /**
+         * Change a scanner
+         * @description If what it scans changes, a scan under way starts over.
+         */
+        put: operations["updateScanner"];
+        post?: never;
+        /**
+         * Remove a scanner
+         * @description Its token stops working, and the servers it found are forgotten.
+         *     Certificates it added stay in the inventory.
+         */
+        delete: operations["deleteScanner"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scanners/{id}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give a scanner a new token
+         * @description The old one stops working at once.
+         */
+        post: operations["replaceScannerToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scanners/{id}/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan now
+         * @description The scanner starts when it next asks for work, within seconds if it is
+         *     connected. Does nothing if a scan is under way.
+         */
+        post: operations["startScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scanned-servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List where scanners found certificates */
+        get: operations["listScannedServers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scanner/work": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a scanner should do now
+         * @description For scanners. If a scan was under way, such as before a restart, it is
+         *     given again with the position that was reached.
+         */
+        post: operations["askForWork"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/scanner/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report what a scanner found
+         * @description For scanners. Can be repeated safely. The scan ends when the position
+         *     reaches its size. Error code `scan_ended` means that this scan is no
+         *     longer wanted, and to ask for work again.
+         */
+        post: operations["reportScan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{id}": {
         parameters: {
             query?: never;
@@ -1368,6 +1518,10 @@ export interface components {
              * @example www.example.com:443
              */
             location: string | null;
+            /** @description Name of the scanner that found it. The location is then an address */
+            scanner: string | null;
+            /** @description What the DNS of the scanner's network calls that address. Can be empty */
+            dnsName: string;
             /** Format: date-time */
             firstSeen: string;
             /** Format: date-time */
@@ -1584,6 +1738,143 @@ export interface components {
             domainCount: number;
             /** @description Places on the platform that serve certificates, even if it does not share the certificates themselves */
             deploymentCount: number;
+        };
+        ScannerInput: {
+            name: components["schemas"]["Name"];
+            enabled: boolean;
+            /** @description Subnets, ranges such as 10.1.0.5-10.1.0.20, and addresses */
+            ranges: string[];
+            /** @description Never connect to these. Written like the ranges */
+            excluded: string[];
+            /**
+             * @description Ports and ranges, or `all`. Ports 9100 to 9107 are only scanned when
+             *     listed one by one, because printers print what they receive there.
+             * @example 443, 8000-8100
+             */
+            ports: string;
+            /** @description Connections to start each second */
+            perSecond: number;
+            /**
+             * @description Minutes from the start of one scan to the start of the next
+             * @example 1440
+             */
+            scanMinutes: number;
+            /**
+             * @description Which certificates to add to the inventory when they are not there
+             *     yet: all, those that are not self-signed, or none. Known ones always
+             *     get the server as a location.
+             * @enum {string}
+             */
+            adds: "all" | "issued" | "none";
+        };
+        Scanner: {
+            /** Format: uuid */
+            id: string;
+            settings: components["schemas"]["ScannerInput"];
+            /** @description Empty until it first connects */
+            version: string;
+            /** @description Whether it has been heard from in the last few minutes */
+            connected: boolean;
+            /** Format: date-time */
+            lastSeenAt: string | null;
+            /**
+             * Format: int64
+             * @description Connections that one scan tries. Divide by perSecond for how long that takes
+             */
+            size: number;
+            /** @description The scan under way */
+            scan: {
+                /**
+                 * Format: int64
+                 * @description How many of those connections are done
+                 */
+                position: number;
+                /** Format: date-time */
+                startedAt: string;
+            } | null;
+            /**
+             * Format: date-time
+             * @description When the last complete scan ended
+             */
+            lastScanAt: string | null;
+            /**
+             * Format: date-time
+             * @description Null if it is turned off or a scan is under way
+             */
+            nextScanAt: string | null;
+            /** @description Addresses and ports where the last scans found a certificate */
+            serverCount: number;
+        };
+        NewScanner: {
+            scanner: components["schemas"]["Scanner"];
+            /** @description Shown only once */
+            token: string;
+        };
+        ScannedServer: {
+            /** Format: uuid */
+            id: string;
+            address: string;
+            port: number;
+            /** @description What the DNS of that network calls the address. Can be empty */
+            dnsName: string;
+            /** @description Name of the scanner */
+            scanner: string;
+            /** Format: date-time */
+            firstSeen: string;
+            /** Format: date-time */
+            lastSeen: string;
+            /** @description False once three complete scans in a row did not find it */
+            current: boolean;
+            certificates: components["schemas"]["LocationCertificate"][];
+            /** @description Certificates that were not added to the inventory */
+            leftOut: components["schemas"]["LeftOutCertificate"][];
+        };
+        LeftOutCertificate: {
+            name: string;
+            issuer: string;
+            /** Format: date-time */
+            notAfter: string;
+            sha256: string;
+        };
+        ScannedServerPage: {
+            items: components["schemas"]["ScannedServer"][];
+            total: number;
+        };
+        ScanWork: {
+            /** @description Null if there is nothing to do yet */
+            scan: {
+                /** Format: uuid */
+                id: string;
+                ranges: string[];
+                excluded: string[];
+                ports: string;
+                perSecond: number;
+                /**
+                 * Format: int64
+                 * @description Where to start
+                 */
+                position: number;
+                /**
+                 * Format: int64
+                 * @description If the scanner counts another number, its version does not fit
+                 */
+                size: number;
+            } | null;
+        };
+        ScanResults: {
+            /** Format: uuid */
+            scanId: string;
+            /**
+             * Format: int64
+             * @description Everything before this has been tried and reported
+             */
+            position: number;
+            servers: {
+                address: string;
+                port: number;
+                dnsName: string;
+                certificates: string[];
+            }[];
         };
         AuditEvent: {
             /** Format: int64 */
@@ -2847,6 +3138,246 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Job"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listScanners: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanner"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createScanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScannerInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewScanner"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getScanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanner"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateScanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScannerInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanner"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteScanner: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    replaceScannerToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NewScanner"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Scanner"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listScannedServers: {
+        parameters: {
+            query?: {
+                /** @description Matches the address, its DNS name or the name of a certificate there */
+                q?: string;
+                scannerId?: string;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScannedServerPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    askForWork: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScanWork"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reportScan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScanResults"];
+            };
+        };
+        responses: {
+            /** @description Saved */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
