@@ -172,31 +172,12 @@ paths:
       summary: Search the certificate inventory
       x-min-role: viewer
       parameters:
-        - name: q
-          in: query
-          description: Matches names, issuer, serial number or fingerprint
-          schema: { type: string, maxLength: 200 }
-        - name: status
-          in: query
-          description: |
-            `replaced` means a newer certificate for the same names exists and this
-            one is not seen at any location. A certificate that is still being
-            served is never `replaced`, so a renewal that was not deployed stays
-            visible. `expiring` means the last third of its life, up to 30 days.
-          schema: { type: string, enum: [valid, expiring, expired, revoked, replaced] }
-        - name: ownerTeamId
-          in: query
-          schema: { type: string, format: uuid }
-        - name: unowned
-          in: query
-          schema: { type: boolean }
-        - name: locationUnknown
-          in: query
-          description: Only certificates not currently seen at any location
-          schema: { type: boolean }
-        - name: sort
-          in: query
-          schema: { type: string, enum: [notAfter, -notAfter, name, -firstSeen], default: notAfter }
+        - $ref: "#/components/parameters/CertificateQuery"
+        - $ref: "#/components/parameters/CertificateStatusIs"
+        - $ref: "#/components/parameters/CertificateOwner"
+        - $ref: "#/components/parameters/CertificateUnowned"
+        - $ref: "#/components/parameters/CertificateLocationUnknown"
+        - $ref: "#/components/parameters/CertificateSort"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
       responses:
@@ -205,6 +186,35 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CertificatePage" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/groups:
+    get:
+      operationId: listCertificateGroups
+      tags: [Certificates]
+      summary: Search the certificate inventory, grouped by names
+      description: |
+        Certificates for exactly the same names are one group: such as an ECDSA and an
+        RSA certificate that are served side by side, a renewal and what it replaced, or
+        one from another CA. A certificate without DNS names or addresses is a group by
+        itself. Each certificate keeps its own record. The filters choose certificates,
+        and a group shows if it has at least one of those. `limit` and `offset` count
+        groups. Sorting by `notAfter` leaves out replaced certificates if the group has others.
+      x-min-role: viewer
+      parameters:
+        - $ref: "#/components/parameters/CertificateQuery"
+        - $ref: "#/components/parameters/CertificateStatusIs"
+        - $ref: "#/components/parameters/CertificateOwner"
+        - $ref: "#/components/parameters/CertificateUnowned"
+        - $ref: "#/components/parameters/CertificateLocationUnknown"
+        - $ref: "#/components/parameters/CertificateSort"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateGroupPage" }
         default: { $ref: "#/components/responses/Error" }
   /certificates/summary:
     get:
@@ -1470,6 +1480,37 @@ components:
     token: { type: http, scheme: bearer }
     scanner: { type: http, scheme: bearer }
   parameters:
+    CertificateQuery:
+      name: q
+      in: query
+      description: Matches names, issuer, serial number or fingerprint
+      schema: { type: string, maxLength: 200 }
+    CertificateStatusIs:
+      name: status
+      in: query
+      description: |
+        `replaced` means a newer certificate for the same names exists and this
+        one is not seen at any location. A certificate that is still being
+        served is never `replaced`, so a renewal that was not deployed stays
+        visible. `expiring` means the last third of its life, up to 30 days.
+      schema: { $ref: "#/components/schemas/CertificateStatus" }
+    CertificateOwner:
+      name: ownerTeamId
+      in: query
+      schema: { type: string, format: uuid }
+    CertificateUnowned:
+      name: unowned
+      in: query
+      schema: { type: boolean }
+    CertificateLocationUnknown:
+      name: locationUnknown
+      in: query
+      description: Only certificates not currently seen at any location
+      schema: { type: boolean }
+    CertificateSort:
+      name: sort
+      in: query
+      schema: { $ref: "#/components/schemas/CertificateOrder" }
     Id:
       name: id
       in: path
@@ -1597,13 +1638,17 @@ components:
       properties:
         token: { $ref: "#/components/schemas/ApiToken" }
         secret: { type: string, description: Shown once. Send it as a bearer token. }
+    CertificateOrder:
+      type: string
+      enum: [notAfter, -notAfter, name, -firstSeen]
+      default: notAfter
     CertificateStatus:
       type: string
       enum: [valid, expiring, expired, revoked, replaced]
     Certificate:
       type: object
       required:
-        [id, sha256, reported, name, dnsNames, issuer, serial, notBefore, notAfter, keyType, status, owner, locationCount, firstSeen]
+        [id, sha256, reported, name, dnsNames, issuer, serial, notBefore, notAfter, keyType, status, owner, locationCount, sources, firstSeen]
       properties:
         id: { type: string, format: uuid }
         sha256: { type: string, description: Fingerprint of the DER certificate in lowercase hex. Empty if reported }
@@ -1624,7 +1669,32 @@ components:
             id: { type: string, format: uuid }
             name: { type: string }
         locationCount: { type: integer, description: Locations where it is being seen now }
+        sources: { type: array, items: { $ref: "#/components/schemas/CertificateSource" }, description: "What knows this certificate now, those that see it live first" }
         firstSeen: { type: string, format: date-time }
+    CertificateSource:
+      type: object
+      required: [kind, name, live, locationCount, lastSeen]
+      properties:
+        kind: { type: string, enum: [hostnames, scanner, integration, import, log], description: "`hostnames` are the checks that this server makes, together. Each scanner and each integration is a source of its own" }
+        name: { type: string, description: Name of the scanner or integration. Empty for the others }
+        live: { type: boolean, description: "True if it sees the certificate being served, or is a platform that says so. False if it only shows that the certificate exists" }
+        locationCount: { type: integer, description: Locations where this source sees it now }
+        lastSeen: { type: string, format: date-time }
+    CertificateGroup:
+      type: object
+      required: [name, dnsNames, certificates, otherCount]
+      properties:
+        name: { type: string, description: Name of its first certificate }
+        dnsNames: { type: array, items: { type: string } }
+        certificates: { type: array, items: { $ref: "#/components/schemas/Certificate" }, description: "Those that match the filters. Replaced ones are last, and those seen at a location first" }
+        otherCount: { type: integer, description: Certificates for the same names that do not match the filters }
+    CertificateGroupPage:
+      type: object
+      required: [items, total, certificateTotal]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CertificateGroup" } }
+        total: { type: integer, description: Groups }
+        certificateTotal: { type: integer, description: Certificates in all those groups that match the filters }
     CertificatePage:
       type: object
       required: [items, total]
@@ -2080,7 +2150,7 @@ components:
         inUse: { type: boolean, description: False if a platform only stores it and serves it nowhere }
     CertificateDetail:
       type: object
-      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, canSetOwner, renewal, findings]
+      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, sameNames, canSetOwner, renewal, findings]
       properties:
         certificate: { $ref: "#/components/schemas/Certificate" }
         subject: { type: string }
@@ -2088,6 +2158,7 @@ components:
         pem: { type: string }
         revokedAt: { type: string, format: date-time, nullable: true }
         sightings: { type: array, items: { $ref: "#/components/schemas/Sighting" } }
+        sameNames: { type: array, items: { $ref: "#/components/schemas/Certificate" }, description: "Other certificates for exactly the same names, in the order of a group" }
         canSetOwner: { type: boolean, description: Whether you may change the owning team }
         renewal: { $ref: "#/components/schemas/CertificateRenewal" }
         findings:

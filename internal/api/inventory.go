@@ -21,11 +21,14 @@ import (
 )
 
 const certificateColumns = `id, COALESCE(sha256, ''), sha256 IS NULL, name, dns_names, issuer, serial, not_before, not_after, key_type,
-	status, owner_team_id, owner_name, location_count, first_seen`
+	status, owner_team_id, owner_name, location_count, certificate_sources(id), first_seen`
+
+// groupOrder is the order of the certificates for the same names.
+const groupOrder = `status = 'replaced', location_count = 0, not_after, key_type, id`
 
 func certificateFields(c *Certificate, ownerID **uuid.UUID, ownerName **string) []any {
 	return []any{&c.Id, &c.Sha256, &c.Reported, &c.Name, &c.DnsNames, &c.Issuer, &c.Serial, &c.NotBefore, &c.NotAfter, &c.KeyType,
-		&c.Status, ownerID, ownerName, &c.LocationCount, &c.FirstSeen}
+		&c.Status, ownerID, ownerName, &c.LocationCount, &c.Sources, &c.FirstSeen}
 }
 
 func setOwner(c *Certificate, id *uuid.UUID, name *string) {
@@ -37,10 +40,17 @@ func setOwner(c *Certificate, id *uuid.UUID, name *string) {
 	}
 }
 
-func (s *Server) ListCertificates(ctx context.Context, r ListCertificatesRequestObject) (ListCertificatesResponseObject, error) {
-	p := r.Params
+func scanCertificate(row pgx.CollectableRow) (c Certificate, err error) {
+	var ownerID *uuid.UUID
+	var ownerName *string
+	err = row.Scan(certificateFields(&c, &ownerID, &ownerName)...)
+	setOwner(&c, ownerID, ownerName)
+	return c, err
+}
+
+// matching is the condition for the certificates that the filters choose.
+func (p ListCertificatesParams) matching() (sql string, args []any) {
 	where := []string{"true"}
-	args := []any{}
 	filter := func(sql string, value any) {
 		args = append(args, value)
 		where = append(where, strings.ReplaceAll(sql, "?", "$"+strconv.Itoa(len(args))))
@@ -68,18 +78,24 @@ func (s *Server) ListCertificates(ctx context.Context, r ListCertificatesRequest
 	if p.LocationUnknown != nil {
 		filter(`(location_count = 0) = ?`, *p.LocationUnknown)
 	}
+	return strings.Join(where, " AND "), args
+}
+
+func (s *Server) ListCertificates(ctx context.Context, r ListCertificatesRequestObject) (ListCertificatesResponseObject, error) {
+	p := r.Params
+	where, args := p.matching()
 	order := "not_after, id"
 	if p.Sort != nil {
 		switch *p.Sort {
-		case ListCertificatesParamsSortMinusNotAfter:
+		case CertificateOrderMinusNotAfter:
 			order = "not_after DESC, id"
-		case ListCertificatesParamsSortName:
+		case CertificateOrderName:
 			order = "lower(name), not_after, id"
-		case ListCertificatesParamsSortMinusFirstSeen:
+		case CertificateOrderMinusFirstSeen:
 			order = "first_seen DESC, id"
 		}
 	}
-	from := ` FROM certificate_inventory WHERE ` + strings.Join(where, " AND ")
+	from := ` FROM certificate_inventory WHERE ` + where
 
 	var out CertificatePage
 	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, args...).Scan(&out.Total); err != nil {
@@ -91,15 +107,59 @@ func (s *Server) ListCertificates(ctx context.Context, r ListCertificatesRequest
 	if err != nil {
 		return nil, err
 	}
-	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (c Certificate, err error) {
-		var ownerID *uuid.UUID
-		var ownerName *string
-		err = row.Scan(certificateFields(&c, &ownerID, &ownerName)...)
-		setOwner(&c, ownerID, ownerName)
-		return c, err
-	})
+	items, err := pgx.CollectRows(rows, scanCertificate)
 	out.Items = list(items)
 	return ListCertificates200JSONResponse(out), err
+}
+
+func (s *Server) ListCertificateGroups(ctx context.Context, r ListCertificateGroupsRequestObject) (ListCertificateGroupsResponseObject, error) {
+	p := ListCertificatesParams(r.Params)
+	where, args := p.matching()
+	order := "COALESCE(min(not_after) FILTER (WHERE status <> 'replaced'), min(not_after))"
+	if p.Sort != nil {
+		switch *p.Sort {
+		case CertificateOrderMinusNotAfter:
+			order = "max(not_after) DESC"
+		case CertificateOrderName:
+			order = "min(lower(name))"
+		case CertificateOrderMinusFirstSeen:
+			order = "max(first_seen) DESC"
+		}
+	}
+	matching := `WITH matching AS MATERIALIZED (SELECT *, names_group(id, dns_names) AS names FROM certificate_inventory WHERE ` + where + `)`
+
+	out := CertificateGroupPage{Items: []CertificateGroup{}}
+	limit, offset := page(p.Limit, p.Offset)
+	rows, err := s.Store.Query(ctx, matching+fmt.Sprintf(`, groups AS (
+			SELECT names, row_number() OVER (ORDER BY %s, names) AS position, count(*) AS matched
+			FROM matching GROUP BY names ORDER BY position LIMIT %d OFFSET %d)
+		SELECT (SELECT count(DISTINCT names) FROM matching), (SELECT count(*) FROM matching),
+			position, (SELECT count(*) FROM certificates c WHERE names_group(c.id, c.dns_names) = names) - matched, `, order, limit, offset)+
+		certificateColumns+` FROM groups JOIN matching USING (names) ORDER BY position, `+groupOrder, args...)
+	if err != nil {
+		return nil, err
+	}
+	last := 0
+	_, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (c Certificate, err error) {
+		var position, others int
+		var ownerID *uuid.UUID
+		var ownerName *string
+		if err := row.Scan(append([]any{&out.Total, &out.CertificateTotal, &position, &others}, certificateFields(&c, &ownerID, &ownerName)...)...); err != nil {
+			return c, err
+		}
+		setOwner(&c, ownerID, ownerName)
+		if position != last {
+			last = position
+			out.Items = append(out.Items, CertificateGroup{Name: c.Name, DnsNames: c.DnsNames, OtherCount: others})
+		}
+		g := &out.Items[len(out.Items)-1]
+		g.Certificates = append(g.Certificates, c)
+		return c, nil
+	})
+	if err == nil && len(out.Items) == 0 && offset > 0 { // past the last page, so no row had the totals
+		err = s.Store.QueryRow(ctx, matching+` SELECT count(DISTINCT names), count(*) FROM matching`, args...).Scan(&out.Total, &out.CertificateTotal)
+	}
+	return ListCertificateGroups200JSONResponse(out), err
 }
 
 func (s *Server) GetCertificateSummary(ctx context.Context, _ GetCertificateSummaryRequestObject) (GetCertificateSummaryResponseObject, error) {
@@ -149,6 +209,16 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 		return nil, err
 	}
 	out.Sightings = list(sightings)
+	rows, err = s.Store.Query(ctx, `SELECT `+certificateColumns+` FROM certificate_inventory
+		WHERE id <> $1 AND names_group(id, dns_names) = (SELECT names_group(id, dns_names) FROM certificates WHERE id = $1) ORDER BY `+groupOrder, r.Id)
+	if err != nil {
+		return nil, err
+	}
+	sameNames, err := pgx.CollectRows(rows, scanCertificate)
+	if err != nil {
+		return nil, err
+	}
+	out.SameNames = list(sameNames)
 	if out.Renewal, err = s.renewal(ctx, r.Id); err != nil {
 		return nil, err
 	}

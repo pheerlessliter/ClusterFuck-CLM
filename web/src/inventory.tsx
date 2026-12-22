@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { CertificateFindings } from "./insights";
@@ -57,8 +57,8 @@ export function Inventory() {
     offset,
   };
   const list = useQuery({
-    queryKey: ["certificates", query],
-    queryFn: () => call(api.GET("/certificates", { params: { query } })),
+    queryKey: ["certificates", "groups", query],
+    queryFn: () => call(api.GET("/certificates/groups", { params: { query } })),
     placeholderData: keepPreviousData,
   });
   const summary = useQuery({
@@ -178,42 +178,21 @@ export function Inventory() {
             <tr>
               <th>Name</th>
               <th>Expires</th>
-              <th>Seen at</th>
+              <th>Seen live by</th>
               <th>Owner</th>
               <th>Issuer</th>
             </tr>
           </thead>
-          <tbody>
-            {list.data.items.map((c) => (
-              <tr key={c.id}>
-                <td data-label="Name">
-                  <Link to={`/certificates/${c.id}`}>{c.name}</Link>
-                  <small>
-                    {[c.keyType, c.reported && (c.serial ? "Found in public logs" : "Reported by a platform")].filter(Boolean).join(", ")}
-                    {c.dnsNames.length > 1 && `, ${c.dnsNames.length} names`}
-                  </small>
-                </td>
-                <td data-label="Expires">
-                  <span className={`status ${c.status}`}>
-                    {c.status === "valid" ? "" : statusLabel[c.status]}
-                    {c.status !== "revoked" && `${c.status === "valid" ? "" : ": "}${fromNow(c.notAfter)}`}
-                  </span>
-                  <Life from={c.notBefore} to={c.notAfter} status={c.status} />
-                  <small>{formatDate(c.notAfter)}</small>
-                </td>
-                <td data-label="Seen at">
-                  {c.locationCount ? (
-                    `${c.locationCount} location${c.locationCount > 1 ? "s" : ""}`
-                  ) : (
-                    <span className="muted">Unknown</span>
-                  )}
-                </td>
-                <td data-label="Owner">{c.owner?.name ?? <span className="muted">No owner</span>}</td>
-                <td data-label="Issuer">{c.issuer || <span className="muted">Not known</span>}</td>
-              </tr>
-            ))}
-          </tbody>
+          {list.data.items.map((g) => (
+            <Group key={g.certificates[0]?.id} group={g} />
+          ))}
         </table>
+      )}
+      {!!list.data && list.data.certificateTotal > list.data.total && (
+        <p className="muted total">
+          {list.data.certificateTotal} certificates in {list.data.total} group{list.data.total > 1 ? "s" : ""}. Those for exactly the same
+          names are together.
+        </p>
       )}
       {list.data && (
         <Pager offset={offset} limit={limit} total={list.data.total} onChange={(o) => set({ offset: String(o) })} />
@@ -222,6 +201,109 @@ export function Inventory() {
       {requesting && <RequestDialog onClose={() => setRequesting(false)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </main>
+  );
+}
+
+type Certificate = Schemas["Certificate"];
+/** A log is among the sources already, so only this needs saying. */
+const described = (c: Certificate) => c.reported && !c.serial && "Only described by a platform";
+
+/** The certificates for the same names. Those that were replaced fold away. */
+function Group({ group: g }: { group: Schemas["CertificateGroup"] }) {
+  const [open, setOpen] = useState(false);
+  const only = g.certificates.length === 1 && g.otherCount === 0 ? g.certificates[0] : undefined;
+  const names = g.dnsNames.length > 1 && `${g.dnsNames.length} names`;
+  if (only) {
+    return (
+      <tbody>
+        <Row certificate={only}>
+          <Link to={`/certificates/${only.id}`}>{only.name}</Link>
+          <small>{[only.keyType, described(only), names].filter(Boolean).join(", ")}</small>
+        </Row>
+      </tbody>
+    );
+  }
+  const current = g.certificates.filter((c) => c.status !== "replaced");
+  const replaced = g.certificates.length - current.length;
+  const folds = replaced > 0 && current.length > 0;
+  return (
+    <tbody className="group">
+      <tr>
+        <th colSpan={5} scope="rowgroup">
+          <strong>{g.name}</strong>
+          <small>
+            {[
+              names,
+              `${g.certificates.length + g.otherCount} certificates`,
+              g.otherCount > 0 && `${g.otherCount} of them ${g.otherCount === 1 ? "does" : "do"} not match the filter`,
+            ]
+              .filter(Boolean)
+              .join(", ")}
+          </small>
+        </th>
+      </tr>
+      {(folds && !open ? current : g.certificates).map((c) => (
+        <Row key={c.id} certificate={c} label="Key">
+          <Link to={`/certificates/${c.id}`}>{c.keyType || "Key type not known"}</Link>
+          {described(c) && <small>{described(c)}</small>}
+        </Row>
+      ))}
+      {folds && (
+        <tr>
+          <td colSpan={5} data-label="">
+            <button type="button" className="plain" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? "Hide" : "Show"} {replaced} replaced
+            </button>
+          </td>
+        </tr>
+      )}
+    </tbody>
+  );
+}
+
+function Row({ certificate: c, label = "Name", children }: { certificate: Certificate; label?: string; children: ReactNode }) {
+  return (
+    <tr>
+      <td data-label={label}>{children}</td>
+      <td data-label="Expires">
+        <span className={`status ${c.status}`}>
+          {c.status === "valid" ? "" : statusLabel[c.status]}
+          {c.status !== "revoked" && `${c.status === "valid" ? "" : ": "}${fromNow(c.notAfter)}`}
+        </span>
+        <Life from={c.notBefore} to={c.notAfter} status={c.status} />
+        <small>{formatDate(c.notAfter)}</small>
+      </td>
+      <td data-label="Seen live by">
+        <Sources certificate={c} />
+      </td>
+      <td data-label="Owner">{c.owner?.name ?? <span className="muted">No owner</span>}</td>
+      <td data-label="Issuer">{c.issuer || <span className="muted">Not known</span>}</td>
+    </tr>
+  );
+}
+
+const sourceName = (s: Schemas["CertificateSource"]) =>
+  ({ hostnames: "Hostname checks", scanner: `Scanner ${s.name}`, integration: s.name, import: "Import", log: s.name || "Public logs" })[s.kind];
+
+/** Who sees a certificate being served, and who only knows that it exists. */
+function Sources({ certificate: c }: { certificate: Certificate }) {
+  const live = c.sources.filter((s) => s.live);
+  const others = c.sources.filter((s) => !s.live).map(sourceName);
+  return (
+    <>
+      {live.length ? (
+        <span>
+          <strong>
+            {live.length} source{live.length > 1 ? "s" : ""}
+          </strong>
+          , {c.locationCount} location{c.locationCount > 1 ? "s" : ""}
+        </span>
+      ) : (
+        <span className="muted">Not seen</span>
+      )}
+      {live.length > 0 && <small>{live.map(sourceName).join(", ")}</small>}
+      {others.length > 0 && <small>Known from {others.join(", ")}</small>}
+    </>
   );
 }
 
@@ -290,7 +372,7 @@ export function CertificatePage() {
       </main>
     );
   }
-  const { certificate: c, sightings } = detail.data;
+  const { certificate: c, sightings, sameNames } = detail.data;
   const now = sightings.filter((s) => s.current && s.location && s.inUse);
   const stored = sightings.filter((s) => s.current && s.location && !s.inUse);
   const before = sightings.filter((s) => !s.current && s.location);
@@ -352,6 +434,31 @@ export function CertificatePage() {
             </p>
           ))}
           {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
+          {sameNames.length > 0 && (
+            <>
+              <h2>Others for the same names</h2>
+              <ul className="rows">
+                {sameNames.map((o) => (
+                  <li key={o.id}>
+                    <strong>
+                      <Link to={`/certificates/${o.id}`}>
+                        {[o.keyType || "Key type not known", o.issuer].filter(Boolean).join(", ")}
+                      </Link>
+                    </strong>
+                    <small>
+                      <span className={`status ${o.status}`}>{statusLabel[o.status]}</span>, {o.status === "expired" ? "ended" : "ends"}{" "}
+                      {formatDate(o.notAfter)}
+                    </small>
+                    <small>
+                      {o.locationCount
+                        ? `Seen live by ${o.sources.filter((s) => s.live).map(sourceName).join(", ")}`
+                        : "Not seen live"}
+                    </small>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </section>
         <section>
           {c.reported && c.serial ? (

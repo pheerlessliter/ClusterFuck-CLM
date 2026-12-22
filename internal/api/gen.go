@@ -17,6 +17,30 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for CertificateOrder.
+const (
+	CertificateOrderMinusFirstSeen CertificateOrder = "-firstSeen"
+	CertificateOrderMinusNotAfter  CertificateOrder = "-notAfter"
+	CertificateOrderName           CertificateOrder = "name"
+	CertificateOrderNotAfter       CertificateOrder = "notAfter"
+)
+
+// Valid indicates whether the value is a known member of the CertificateOrder enum.
+func (e CertificateOrder) Valid() bool {
+	switch e {
+	case CertificateOrderMinusFirstSeen:
+		return true
+	case CertificateOrderMinusNotAfter:
+		return true
+	case CertificateOrderName:
+		return true
+	case CertificateOrderNotAfter:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CertificateRequestStatus.
 const (
 	CertificateRequestStatusFailed        CertificateRequestStatus = "failed"
@@ -56,6 +80,33 @@ func (e CertificateRequestStatus) Valid() bool {
 	case CertificateRequestStatusSending:
 		return true
 	case CertificateRequestStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CertificateSourceKind.
+const (
+	CertificateSourceKindHostnames   CertificateSourceKind = "hostnames"
+	CertificateSourceKindImport      CertificateSourceKind = "import"
+	CertificateSourceKindIntegration CertificateSourceKind = "integration"
+	CertificateSourceKindLog         CertificateSourceKind = "log"
+	CertificateSourceKindScanner     CertificateSourceKind = "scanner"
+)
+
+// Valid indicates whether the value is a known member of the CertificateSourceKind enum.
+func (e CertificateSourceKind) Valid() bool {
+	switch e {
+	case CertificateSourceKindHostnames:
+		return true
+	case CertificateSourceKindImport:
+		return true
+	case CertificateSourceKindIntegration:
+		return true
+	case CertificateSourceKindLog:
+		return true
+	case CertificateSourceKindScanner:
 		return true
 	default:
 		return false
@@ -548,57 +599,6 @@ func (e WorkflowStep) Valid() bool {
 	}
 }
 
-// Defines values for ListCertificatesParamsStatus.
-const (
-	ListCertificatesParamsStatusExpired  ListCertificatesParamsStatus = "expired"
-	ListCertificatesParamsStatusExpiring ListCertificatesParamsStatus = "expiring"
-	ListCertificatesParamsStatusReplaced ListCertificatesParamsStatus = "replaced"
-	ListCertificatesParamsStatusRevoked  ListCertificatesParamsStatus = "revoked"
-	ListCertificatesParamsStatusValid    ListCertificatesParamsStatus = "valid"
-)
-
-// Valid indicates whether the value is a known member of the ListCertificatesParamsStatus enum.
-func (e ListCertificatesParamsStatus) Valid() bool {
-	switch e {
-	case ListCertificatesParamsStatusExpired:
-		return true
-	case ListCertificatesParamsStatusExpiring:
-		return true
-	case ListCertificatesParamsStatusReplaced:
-		return true
-	case ListCertificatesParamsStatusRevoked:
-		return true
-	case ListCertificatesParamsStatusValid:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for ListCertificatesParamsSort.
-const (
-	ListCertificatesParamsSortMinusFirstSeen ListCertificatesParamsSort = "-firstSeen"
-	ListCertificatesParamsSortMinusNotAfter  ListCertificatesParamsSort = "-notAfter"
-	ListCertificatesParamsSortName           ListCertificatesParamsSort = "name"
-	ListCertificatesParamsSortNotAfter       ListCertificatesParamsSort = "notAfter"
-)
-
-// Valid indicates whether the value is a known member of the ListCertificatesParamsSort enum.
-func (e ListCertificatesParamsSort) Valid() bool {
-	switch e {
-	case ListCertificatesParamsSortMinusFirstSeen:
-		return true
-	case ListCertificatesParamsSortMinusNotAfter:
-		return true
-	case ListCertificatesParamsSortName:
-		return true
-	case ListCertificatesParamsSortNotAfter:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ListDomainsParamsStatus.
 const (
 	ListDomainsParamsStatusExpired  ListDomainsParamsStatus = "expired"
@@ -780,8 +780,11 @@ type Certificate struct {
 	Serial   string `json:"serial"`
 
 	// Sha256 Fingerprint of the DER certificate in lowercase hex. Empty if reported
-	Sha256 string            `json:"sha256"`
-	Status CertificateStatus `json:"status"`
+	Sha256 string `json:"sha256"`
+
+	// Sources What knows this certificate now, those that see it live first
+	Sources []CertificateSource `json:"sources"`
+	Status  CertificateStatus   `json:"status"`
 }
 
 // CertificateDetail defines model for CertificateDetail.
@@ -791,13 +794,16 @@ type CertificateDetail struct {
 	Certificate Certificate `json:"certificate"`
 
 	// Findings What `/insights` has against it. Always empty for a certificate that is not counted there
-	Findings           []CertificateFinding `json:"findings"`
-	Pem                string               `json:"pem"`
-	Renewal            CertificateRenewal   `json:"renewal"`
-	RevokedAt          *time.Time           `json:"revokedAt"`
-	Sightings          []Sighting           `json:"sightings"`
-	SignatureAlgorithm string               `json:"signatureAlgorithm"`
-	Subject            string               `json:"subject"`
+	Findings  []CertificateFinding `json:"findings"`
+	Pem       string               `json:"pem"`
+	Renewal   CertificateRenewal   `json:"renewal"`
+	RevokedAt *time.Time           `json:"revokedAt"`
+
+	// SameNames Other certificates for exactly the same names, in the order of a group
+	SameNames          []Certificate `json:"sameNames"`
+	Sightings          []Sighting    `json:"sightings"`
+	SignatureAlgorithm string        `json:"signatureAlgorithm"`
+	Subject            string        `json:"subject"`
 }
 
 // CertificateFinding defines model for CertificateFinding.
@@ -810,6 +816,32 @@ type CertificateFinding struct {
 	Severity InsightSeverity `json:"severity"`
 	Title    string          `json:"title"`
 }
+
+// CertificateGroup defines model for CertificateGroup.
+type CertificateGroup struct {
+	// Certificates Those that match the filters. Replaced ones are last, and those seen at a location first
+	Certificates []Certificate `json:"certificates"`
+	DnsNames     []string      `json:"dnsNames"`
+
+	// Name Name of its first certificate
+	Name string `json:"name"`
+
+	// OtherCount Certificates for the same names that do not match the filters
+	OtherCount int `json:"otherCount"`
+}
+
+// CertificateGroupPage defines model for CertificateGroupPage.
+type CertificateGroupPage struct {
+	// CertificateTotal Certificates in all those groups that match the filters
+	CertificateTotal int                `json:"certificateTotal"`
+	Items            []CertificateGroup `json:"items"`
+
+	// Total Groups
+	Total int `json:"total"`
+}
+
+// CertificateOrder defines model for CertificateOrder.
+type CertificateOrder string
 
 // CertificatePage defines model for CertificatePage.
 type CertificatePage struct {
@@ -925,6 +957,25 @@ type CertificateRequestPage struct {
 	Items []CertificateRequest `json:"items"`
 	Total int                  `json:"total"`
 }
+
+// CertificateSource defines model for CertificateSource.
+type CertificateSource struct {
+	// Kind `hostnames` are the checks that this server makes, together. Each scanner and each integration is a source of its own
+	Kind     CertificateSourceKind `json:"kind"`
+	LastSeen time.Time             `json:"lastSeen"`
+
+	// Live True if it sees the certificate being served, or is a platform that says so. False if it only shows that the certificate exists
+	Live bool `json:"live"`
+
+	// LocationCount Locations where this source sees it now
+	LocationCount int `json:"locationCount"`
+
+	// Name Name of the scanner or integration. Empty for the others
+	Name string `json:"name"`
+}
+
+// CertificateSourceKind `hostnames` are the checks that this server makes, together. Each scanner and each integration is a source of its own
+type CertificateSourceKind string
 
 // CertificateStatus defines model for CertificateStatus.
 type CertificateStatus string
@@ -1883,6 +1934,24 @@ type WorkflowInput struct {
 // `hand_over` takes their place if the owners install it themselves.
 type WorkflowStep string
 
+// CertificateLocationUnknown defines model for CertificateLocationUnknown.
+type CertificateLocationUnknown = bool
+
+// CertificateOwner defines model for CertificateOwner.
+type CertificateOwner = openapi_types.UUID
+
+// CertificateQuery defines model for CertificateQuery.
+type CertificateQuery = string
+
+// CertificateSort defines model for CertificateSort.
+type CertificateSort = CertificateOrder
+
+// CertificateStatusIs defines model for CertificateStatusIs.
+type CertificateStatusIs = CertificateStatus
+
+// CertificateUnowned defines model for CertificateUnowned.
+type CertificateUnowned = bool
+
 // Id defines model for Id.
 type Id = openapi_types.UUID
 
@@ -1957,28 +2026,42 @@ type DecideCertificateRequestJSONBody struct {
 // ListCertificatesParams defines parameters for ListCertificates.
 type ListCertificatesParams struct {
 	// Q Matches names, issuer, serial number or fingerprint
-	Q *string `form:"q,omitempty" json:"q,omitempty"`
+	Q *CertificateQuery `form:"q,omitempty" json:"q,omitempty"`
 
 	// Status `replaced` means a newer certificate for the same names exists and this
 	// one is not seen at any location. A certificate that is still being
 	// served is never `replaced`, so a renewal that was not deployed stays
 	// visible. `expiring` means the last third of its life, up to 30 days.
-	Status      *ListCertificatesParamsStatus `form:"status,omitempty" json:"status,omitempty"`
-	OwnerTeamId *openapi_types.UUID           `form:"ownerTeamId,omitempty" json:"ownerTeamId,omitempty"`
-	Unowned     *bool                         `form:"unowned,omitempty" json:"unowned,omitempty"`
+	Status      *CertificateStatusIs `form:"status,omitempty" json:"status,omitempty"`
+	OwnerTeamId *CertificateOwner    `form:"ownerTeamId,omitempty" json:"ownerTeamId,omitempty"`
+	Unowned     *CertificateUnowned  `form:"unowned,omitempty" json:"unowned,omitempty"`
 
 	// LocationUnknown Only certificates not currently seen at any location
-	LocationUnknown *bool                       `form:"locationUnknown,omitempty" json:"locationUnknown,omitempty"`
-	Sort            *ListCertificatesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+	LocationUnknown *CertificateLocationUnknown `form:"locationUnknown,omitempty" json:"locationUnknown,omitempty"`
+	Sort            *CertificateSort            `form:"sort,omitempty" json:"sort,omitempty"`
 	Limit           *Limit                      `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset          *Offset                     `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
-// ListCertificatesParamsStatus defines parameters for ListCertificates.
-type ListCertificatesParamsStatus string
+// ListCertificateGroupsParams defines parameters for ListCertificateGroups.
+type ListCertificateGroupsParams struct {
+	// Q Matches names, issuer, serial number or fingerprint
+	Q *CertificateQuery `form:"q,omitempty" json:"q,omitempty"`
 
-// ListCertificatesParamsSort defines parameters for ListCertificates.
-type ListCertificatesParamsSort string
+	// Status `replaced` means a newer certificate for the same names exists and this
+	// one is not seen at any location. A certificate that is still being
+	// served is never `replaced`, so a renewal that was not deployed stays
+	// visible. `expiring` means the last third of its life, up to 30 days.
+	Status      *CertificateStatusIs `form:"status,omitempty" json:"status,omitempty"`
+	OwnerTeamId *CertificateOwner    `form:"ownerTeamId,omitempty" json:"ownerTeamId,omitempty"`
+	Unowned     *CertificateUnowned  `form:"unowned,omitempty" json:"unowned,omitempty"`
+
+	// LocationUnknown Only certificates not currently seen at any location
+	LocationUnknown *CertificateLocationUnknown `form:"locationUnknown,omitempty" json:"locationUnknown,omitempty"`
+	Sort            *CertificateSort            `form:"sort,omitempty" json:"sort,omitempty"`
+	Limit           *Limit                      `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset          *Offset                     `form:"offset,omitempty" json:"offset,omitempty"`
+}
 
 // ImportCertificatesJSONBody defines body for ImportCertificates for application/json ContentType.
 type ImportCertificatesJSONBody struct {
@@ -2312,6 +2395,9 @@ type ServerInterface interface {
 	// ListCertificates Search the certificate inventory
 	// (GET /certificates)
 	ListCertificates(w http.ResponseWriter, r *http.Request, params ListCertificatesParams)
+	// ListCertificateGroups Search the certificate inventory, grouped by names
+	// (GET /certificates/groups)
+	ListCertificateGroups(w http.ResponseWriter, r *http.Request, params ListCertificateGroupsParams)
 	// ImportCertificates Import certificates created elsewhere
 	// (POST /certificates/import)
 	ImportCertificates(w http.ResponseWriter, r *http.Request)
@@ -2966,6 +3052,130 @@ func (siw *ServerInterfaceWrapper) ListCertificates(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListCertificates(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCertificateGroups operation middleware
+func (siw *ServerInterfaceWrapper) ListCertificateGroups(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCertificateGroupsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ownerTeamId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ownerTeamId", r.URL.Query(), &params.OwnerTeamId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ownerTeamId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ownerTeamId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unowned" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unowned", r.URL.Query(), &params.Unowned, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unowned"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unowned", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "locationUnknown" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "locationUnknown", r.URL.Query(), &params.LocationUnknown, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "locationUnknown"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "locationUnknown", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCertificateGroups(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4764,6 +4974,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/tokens", wrapper.CreateToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tokens/{id}", wrapper.DeleteToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates", wrapper.ListCertificates)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/groups", wrapper.ListCertificateGroups)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/summary", wrapper.GetCertificateSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/issuers", wrapper.ListIssuers)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/insights", wrapper.GetInsights)
@@ -5135,6 +5346,45 @@ type ListCertificatesdefaultJSONResponse struct {
 }
 
 func (response ListCertificatesdefaultJSONResponse) VisitListCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateGroupsRequestObject struct {
+	Params ListCertificateGroupsParams
+}
+
+type ListCertificateGroupsResponseObject interface {
+	VisitListCertificateGroupsResponse(w http.ResponseWriter) error
+}
+
+type ListCertificateGroups200JSONResponse CertificateGroupPage
+
+func (response ListCertificateGroups200JSONResponse) VisitListCertificateGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListCertificateGroupsdefaultJSONResponse) VisitListCertificateGroupsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -7617,6 +7867,9 @@ type StrictServerInterface interface {
 	// ListCertificates Search the certificate inventory
 	// (GET /certificates)
 	ListCertificates(ctx context.Context, request ListCertificatesRequestObject) (ListCertificatesResponseObject, error)
+	// ListCertificateGroups Search the certificate inventory, grouped by names
+	// (GET /certificates/groups)
+	ListCertificateGroups(ctx context.Context, request ListCertificateGroupsRequestObject) (ListCertificateGroupsResponseObject, error)
 	// ImportCertificates Import certificates created elsewhere
 	// (POST /certificates/import)
 	ImportCertificates(ctx context.Context, request ImportCertificatesRequestObject) (ImportCertificatesResponseObject, error)
@@ -8066,6 +8319,32 @@ func (sh *strictHandler) ListCertificates(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListCertificatesResponseObject); ok {
 		if err := validResponse.VisitListCertificatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCertificateGroups operation middleware
+func (sh *strictHandler) ListCertificateGroups(w http.ResponseWriter, r *http.Request, params ListCertificateGroupsParams) {
+	var request ListCertificateGroupsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCertificateGroups(ctx, request.(ListCertificateGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCertificateGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCertificateGroupsResponseObject); ok {
+		if err := validResponse.VisitListCertificateGroupsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
