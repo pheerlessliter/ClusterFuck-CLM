@@ -42,13 +42,13 @@ Every change to `main` that passes the tests is published for amd64 and arm64 as
 | `CLM_ADMIN_PASSWORD` | generated | As under [Settings](#settings). If generated, it is in the log of the `clm` container |
 | `CLM_PORT` | `8080` | Port to open on the Docker host |
 | `CLM_PUBLIC_URL` | | As under [Settings](#settings). With an `https://` address, signing in works only over HTTPS |
-| `CLM_TAG` | `main` | `main`, `latest` for the newest release, or one build, such as `sha-1a2b3c4` |
+| `CLM_TAG` | `main` | `main` for the newest build, `0.1` for the newest 0.1 build, or one exact build, such as `0.1.0` |
 
 `CLM_CHECK_INTERVAL`, `CLM_SYNC_INTERVAL` and `CLM_DNS_SERVER` work too.
 
 Then open `http://<docker host>:8080`. That is plain HTTP, open to everyone who can
 reach the host, so put a reverse proxy with HTTPS in front before you enter real
-credentials. `/api/v1/meta` shows which build is running.
+credentials. The bottom of each page shows which version is running.
 
 The database is updated when a new image starts, and going back to an older image does
 not undo that. Before testing with data you want to keep, back up both volumes: `db`,
@@ -413,6 +413,9 @@ make            # generate code, build the UI, build bin/clm
 make test       # needs TEST_DATABASE_URL
 cd web && npm run dev   # UI with live reload, against a server on :8080
 ```
+
+Every change to `main` gets the next version by itself: 0.1.0, 0.1.1 and so on. To start
+0.2.0, put `0.2` in the `VERSION` file.
 
 To change the API, edit `api/openapi.yaml` and run `make generate`. Every
 operation must say who may call it with `x-min-role`, or the server will not start.

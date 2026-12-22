@@ -25,6 +25,7 @@ small { display: block; color: var(--muted); font-size: 13px; }
 .code, code { font: 13px/1.5 ui-monospace, monospace; overflow-wrap: anywhere; }
 
 main { max-width: 1240px; margin: 0 auto; padding: 32px max(16px, 3vw) 64px; }
+.version { max-width: 1240px; margin: 0 auto; padding: 0 max(16px, 3vw) 24px; color: var(--muted); font-size: 13px; }
 .top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; padding: 8px max(16px, 3vw); border-bottom: 1px solid var(--line); }
 .top nav { display: flex; flex-wrap: wrap; gap: 0 20px; flex: 1; }
 .top a { text-decoration: none; padding: 10px 0; }
