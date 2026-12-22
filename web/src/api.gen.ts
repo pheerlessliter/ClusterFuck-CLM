@@ -1000,15 +1000,20 @@ export interface components {
         Certificate: {
             /** Format: uuid */
             id: string;
-            /** @description Fingerprint of the DER certificate in lowercase hex */
+            /** @description Fingerprint of the DER certificate in lowercase hex. Empty if reported */
             sha256: string;
+            /** @description True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found */
+            reported: boolean;
             /** @description Common name, or the first DNS name */
             name: string;
             dnsNames: string[];
             issuer: string;
             serial: string;
-            /** Format: date-time */
-            notBefore: string;
+            /**
+             * Format: date-time
+             * @description Only null if reported
+             */
+            notBefore: string | null;
             /** Format: date-time */
             notAfter: string;
             /** @example ECDSA P-256 */

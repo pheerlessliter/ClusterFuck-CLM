@@ -141,7 +141,10 @@ type Deployment struct {
 	Name       string // usually the main hostname
 	Place      string // where on the platform
 	Names      []string
-	// EndsAt is for platforms that do not share the certificate itself.
+	// Reported is for platforms that describe the certificates they serve but
+	// do not share them.
+	Reported []Reported
+	// EndsAt is for platforms that only tell this much.
 	EndsAt       *time.Time
 	Certificates []*x509.Certificate
 	// Known holds SHA-256 fingerprints, in lowercase hex, of served
@@ -154,6 +157,17 @@ type Deployment struct {
 	// Installable means that the platform keeps the private key there, and waits
 	// for someone to bring it each new certificate. An Installer can do that.
 	Installable bool
+}
+
+// Reported is what a platform tells about a certificate.
+type Reported struct {
+	ExternalID         string
+	Names              []string
+	Issuer             string
+	KeyType            string // RSA or ECDSA, if known
+	SignatureAlgorithm string
+	NotBefore          *time.Time
+	NotAfter           time.Time
 }
 
 type Renewal struct {

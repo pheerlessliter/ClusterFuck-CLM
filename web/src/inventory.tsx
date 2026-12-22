@@ -188,7 +188,7 @@ export function Inventory() {
                 <td data-label="Name">
                   <Link to={`/certificates/${c.id}`}>{c.name}</Link>
                   <small>
-                    {c.keyType}
+                    {[c.keyType, c.reported && "Reported by a platform"].filter(Boolean).join(", ")}
                     {c.dnsNames.length > 1 && `, ${c.dnsNames.length} names`}
                   </small>
                 </td>
@@ -208,7 +208,7 @@ export function Inventory() {
                   )}
                 </td>
                 <td data-label="Owner">{c.owner?.name ?? <span className="muted">No owner</span>}</td>
-                <td data-label="Issuer">{c.issuer}</td>
+                <td data-label="Issuer">{c.issuer || <span className="muted">Not known</span>}</td>
               </tr>
             ))}
           </tbody>
@@ -303,9 +303,11 @@ export function CertificatePage() {
       </Link>
       <div className="title">
         <h1>{c.name}</h1>
-        <a className="button" href={download} download={`${c.name.replace(/[^\w.-]+/g, "_")}.pem`}>
-          Download PEM
-        </a>
+        {!c.reported && (
+          <a className="button" href={download} download={`${c.name.replace(/[^\w.-]+/g, "_")}.pem`}>
+            Download PEM
+          </a>
+        )}
       </div>
       <div className="headline">
         <span className={`status ${c.status}`}>
@@ -314,7 +316,7 @@ export function CertificatePage() {
         </span>
         <Life from={c.notBefore} to={c.notAfter} status={c.status} />
         <small>
-          {formatDate(c.notBefore)} to {formatDate(c.notAfter)}
+          {c.notBefore ? `${formatDate(c.notBefore)} to ${formatDate(c.notAfter)}` : `Until ${formatDate(c.notAfter)}`}
         </small>
       </div>
 
@@ -347,7 +349,15 @@ export function CertificatePage() {
           {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
         </section>
         <section>
-          <Renewal detail={detail.data} />
+          {c.reported ? (
+            <p className="empty">
+              The platform describes this certificate but does not share it.{" "}
+              <Link to={`/locations/platforms?q=${encodeURIComponent(c.name)}`}>See its renewal there</Link>. If the same
+              certificate comes in from a CA, an import or a hostname check, the two become one.
+            </p>
+          ) : (
+            <Renewal detail={detail.data} />
+          )}
           <h2>Details</h2>
           <dl>
             <dt>Owner</dt>
@@ -363,17 +373,27 @@ export function CertificatePage() {
               </>
             )}
             <dt>Issuer</dt>
-            <dd>{c.issuer}</dd>
-            <dt>Subject</dt>
-            <dd>{detail.data.subject || "Empty"}</dd>
+            <dd>{c.issuer || "Not known"}</dd>
+            {!c.reported && (
+              <>
+                <dt>Subject</dt>
+                <dd>{detail.data.subject || "Empty"}</dd>
+              </>
+            )}
             <dt>Key</dt>
             <dd>
-              {c.keyType}, signed with {detail.data.signatureAlgorithm}
+              {[c.keyType, detail.data.signatureAlgorithm && `signed with ${detail.data.signatureAlgorithm}`]
+                .filter(Boolean)
+                .join(", ") || "Not known"}
             </dd>
-            <dt>Serial</dt>
-            <dd className="code">{c.serial}</dd>
-            <dt>SHA-256</dt>
-            <dd className="code">{c.sha256}</dd>
+            {!c.reported && (
+              <>
+                <dt>Serial</dt>
+                <dd className="code">{c.serial}</dd>
+                <dt>SHA-256</dt>
+                <dd className="code">{c.sha256}</dd>
+              </>
+            )}
           </dl>
         </section>
       </div>

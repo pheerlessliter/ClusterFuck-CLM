@@ -1309,15 +1309,16 @@ components:
     Certificate:
       type: object
       required:
-        [id, sha256, name, dnsNames, issuer, serial, notBefore, notAfter, keyType, status, owner, locationCount, firstSeen]
+        [id, sha256, reported, name, dnsNames, issuer, serial, notBefore, notAfter, keyType, status, owner, locationCount, firstSeen]
       properties:
         id: { type: string, format: uuid }
-        sha256: { type: string, description: Fingerprint of the DER certificate in lowercase hex }
+        sha256: { type: string, description: Fingerprint of the DER certificate in lowercase hex. Empty if reported }
+        reported: { type: boolean, description: "True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found" }
         name: { type: string, description: "Common name, or the first DNS name" }
         dnsNames: { type: array, items: { type: string } }
         issuer: { type: string }
         serial: { type: string }
-        notBefore: { type: string, format: date-time }
+        notBefore: { type: string, format: date-time, nullable: true, description: Only null if reported }
         notAfter: { type: string, format: date-time }
         keyType: { type: string, example: ECDSA P-256 }
         status: { $ref: "#/components/schemas/CertificateStatus" }

@@ -114,6 +114,9 @@ func SaveCertificate(ctx context.Context, q Querier, c *certs.Certificate) (id u
 		RETURNING id, xmax = 0`,
 		c.SHA256, c.Name, c.DNSNames, c.NameKey, c.Subject, c.Issuer, c.Serial,
 		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PEM, c.PublicKey).Scan(&id, &added)
+	if err == nil && added {
+		err = replaceReported(ctx, q, id, c)
+	}
 	return id, added, err
 }
 

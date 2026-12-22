@@ -340,7 +340,7 @@ func (w *Worker) installed(ctx context.Context, j job, r request, s site, served
 			WHERE certificates.id = $1 AND m.id = $2 AND certificates.owner_team_id IS NULL`, r.Certificate, r.ManagedID); err != nil {
 			return err
 		}
-		if err := saveServing(ctx, tx, s.ID, served); err != nil {
+		if err := saveServing(ctx, tx, s.ID, served, nil); err != nil {
 			return err
 		}
 		return store.Audit(ctx, tx, Automatic, "certificate.installed", r.Names[0], map[string]any{"platform": s.Platform, "sha256": served})

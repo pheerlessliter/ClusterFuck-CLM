@@ -19,7 +19,7 @@ func TestDeployments(t *testing.T) {
 	}
 	pack := func(id, kind, status string, days, validity int, more string) string {
 		return fmt.Sprintf(`{"id":%q,"type":%q,"status":%q,"hosts":["%s.example","*.a.example"],"validity_days":%d,
-			"certificates":[{"status":"active","expires_on":%q},{"status":"active","expires_on":%q},{"status":"deleted","expires_on":"2020-01-01T00:00:00Z"}]%s}`,
+			"certificates":[{"id":"r","signature":"SHA256WithRSA","status":"active","expires_on":%q},{"id":"e","signature":"ECDSAWithSHA256","status":"active","expires_on":%q},{"status":"deleted","expires_on":"2020-01-01T00:00:00Z"}]%s}`,
 			id, kind, status, id, validity, in(days+1), in(days), more)
 	}
 	page := func(total int, items ...string) string {
@@ -82,7 +82,8 @@ func TestDeployments(t *testing.T) {
 			t.Errorf("%s: %+v, want %s", id, got[id].Renewal, state)
 		}
 	}
-	if d := got["healthy"]; d.EndsAt == nil || d.EndsAt.UTC().Format(time.RFC3339) != in(60) || !d.Renewal.Automatic || d.Name != "healthy.example" {
+	if d := got["healthy"]; len(d.Reported) != 2 || d.Reported[1].NotAfter.UTC().Format(time.RFC3339) != in(60) || d.Reported[0].KeyType != "RSA" || d.Reported[1].KeyType != "ECDSA" ||
+		d.Reported[1].Names[0] != "healthy.example" || d.Reported[1].NotBefore.UTC().Format(time.RFC3339) != in(-30) || !d.Renewal.Automatic || d.Name != "healthy.example" {
 		t.Errorf("got %+v", d)
 	}
 	if !got["leftover"].Unused || got["exposed"].Unused || got["gaveup"].Unused {
@@ -91,7 +92,7 @@ func TestDeployments(t *testing.T) {
 	if d := got["exposed"].Renewal.Detail; !strings.Contains(d, "never got a certificate") || !strings.Contains(d, "DNS is not at Cloudflare") {
 		t.Errorf("got %s", d)
 	}
-	if got["uploaded"].Renewal.Automatic || got["error"].Renewal.Detail != "Domain validation failed: CAA forbids it." {
+	if got["uploaded"].Renewal.Automatic || got["uploaded"].Reported[0].KeyType != "" || got["uploaded"].Reported[0].NotBefore != nil || got["error"].Renewal.Detail != "Domain validation failed: CAA forbids it." {
 		t.Errorf("got %+v and %+v", got["uploaded"], got["error"])
 	}
 }

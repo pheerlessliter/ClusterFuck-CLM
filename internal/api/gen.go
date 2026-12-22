@@ -547,16 +547,21 @@ type Certificate struct {
 	LocationCount int `json:"locationCount"`
 
 	// Name Common name, or the first DNS name
-	Name      string    `json:"name"`
-	NotAfter  time.Time `json:"notAfter"`
-	NotBefore time.Time `json:"notBefore"`
+	Name     string    `json:"name"`
+	NotAfter time.Time `json:"notAfter"`
+
+	// NotBefore Only null if reported
+	NotBefore *time.Time `json:"notBefore"`
 	Owner     *struct {
 		Id   openapi_types.UUID `json:"id"`
 		Name string             `json:"name"`
 	} `json:"owner"`
-	Serial string `json:"serial"`
 
-	// Sha256 Fingerprint of the DER certificate in lowercase hex
+	// Reported True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found
+	Reported bool   `json:"reported"`
+	Serial   string `json:"serial"`
+
+	// Sha256 Fingerprint of the DER certificate in lowercase hex. Empty if reported
 	Sha256 string            `json:"sha256"`
 	Status CertificateStatus `json:"status"`
 }

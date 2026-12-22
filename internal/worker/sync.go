@@ -239,6 +239,9 @@ func (w *Worker) syncDeployments(ctx context.Context, id uuid.UUID, lister integ
 	if err := w.removeGone(ctx, "deployments", id, seen, gaps); err != nil {
 		return skipped, err
 	}
+	if err := store.RemoveUnreported(ctx, w.Store); err != nil {
+		return skipped, err
+	}
 	return skipped, err
 }
 
@@ -310,19 +313,36 @@ func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d i
 		}
 		serving = append(serving, parsed.SHA256)
 	}
-	return saveServing(ctx, tx, id, serving)
+	var reported []uuid.UUID
+	for _, c := range d.Reported {
+		names := []string{}
+		for _, n := range c.Names {
+			names = append(names, strings.ToLower(n))
+		}
+		slices.Sort(names)
+		certID, err := store.SaveReported(ctx, tx, id, store.Reported{
+			Key: integrationID.String() + "/" + c.ExternalID, Name: d.Name, DNSNames: slices.Compact(names), Issuer: c.Issuer,
+			KeyType: c.KeyType, SignatureAlgorithm: c.SignatureAlgorithm, NotBefore: c.NotBefore, NotAfter: c.NotAfter.Truncate(time.Second),
+		})
+		if err != nil {
+			return err
+		}
+		reported = append(reported, certID)
+	}
+	return saveServing(ctx, tx, id, serving, reported)
 }
 
-// saveServing saves which certificates a deployment serves, by fingerprint.
-func saveServing(ctx context.Context, tx pgx.Tx, id uuid.UUID, serving []string) error {
+// saveServing saves which certificates a deployment serves, by fingerprint or,
+// if it only described them, by id.
+func saveServing(ctx context.Context, tx pgx.Tx, id uuid.UUID, serving []string, reported []uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO sightings (certificate_id, source, integration_id, deployment_id)
-		SELECT c.id, 'integration', d.integration_id, d.id FROM certificates c, deployments d WHERE d.id = $1 AND c.sha256 = ANY($2)
-		ON CONFLICT ON CONSTRAINT sightings_once DO UPDATE SET last_seen = now(), current = true`, id, serving); err != nil {
+		SELECT c.id, 'integration', d.integration_id, d.id FROM certificates c, deployments d WHERE d.id = $1 AND (c.sha256 = ANY($2) OR c.id = ANY($3))
+		ON CONFLICT ON CONSTRAINT sightings_once DO UPDATE SET last_seen = now(), current = true`, id, serving, reported); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE sightings SET current = false
-		WHERE deployment_id = $1 AND current AND certificate_id NOT IN (SELECT id FROM certificates WHERE sha256 = ANY($2))`, id, serving); err != nil {
+		WHERE deployment_id = $1 AND current AND certificate_id NOT IN (SELECT id FROM certificates WHERE sha256 = ANY($2) OR id = ANY($3))`, id, serving, reported); err != nil {
 		return err
 	}
 	// Someone may have finished on the platform what was given up here.

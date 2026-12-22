@@ -64,7 +64,8 @@ export function Pager(props: { offset: number; limit: number; total: number; onC
 }
 
 /** How much of a certificate's life is used up. */
-export function Life({ from, to, status }: { from: string; to: string; status: string }) {
+export function Life({ from, to, status }: { from: string | null; to: string; status: string }) {
+  if (!from) return null;
   const start = new Date(from).getTime();
   const used = Math.min(1, Math.max(0, (Date.now() - start) / (new Date(to).getTime() - start)));
   return (

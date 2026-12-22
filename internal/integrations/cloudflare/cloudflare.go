@@ -71,7 +71,11 @@ type pack struct {
 	Hosts        []string `json:"hosts"`
 	ValidityDays int      `json:"validity_days"`
 	Certificates []struct {
+		ID        string     `json:"id"`
 		Status    string     `json:"status"`
+		Hosts     []string   `json:"hosts"`
+		Issuer    string     `json:"issuer"`
+		Signature string     `json:"signature"` // such as ECDSAWithSHA256
 		ExpiresOn *time.Time `json:"expires_on"`
 	} `json:"certificates"`
 	Errors []struct {
@@ -177,6 +181,36 @@ func (p pack) ends() (at *time.Time) {
 	return at
 }
 
+// reported describes the certificates that a pack serves. There is often one
+// for ECDSA and one for RSA.
+func (p pack) reported() (out []integrations.Reported) {
+	for _, c := range p.Certificates {
+		if c.Status != "active" || c.ExpiresOn == nil {
+			continue
+		}
+		r := integrations.Reported{ExternalID: c.ID, Names: c.Hosts, Issuer: c.Issuer, SignatureAlgorithm: c.Signature, NotAfter: *c.ExpiresOn}
+		if len(r.Names) == 0 {
+			r.Names = p.Hosts
+		}
+		if slices.Contains(automatic, p.Type) {
+			// The CAs that Cloudflare uses sign each kind of key with their own.
+			// An uploaded certificate can come from anywhere.
+			switch signature := strings.ToUpper(c.Signature); {
+			case strings.Contains(signature, "ECDSA"):
+				r.KeyType = "ECDSA"
+			case strings.Contains(signature, "RSA"):
+				r.KeyType = "RSA"
+			}
+		}
+		if p.ValidityDays > 0 {
+			starts := c.ExpiresOn.AddDate(0, 0, -p.ValidityDays)
+			r.NotBefore = &starts
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
 // leftover tells whether a pack is an attempt that never led to a certificate,
 // while others in the same zone serve all of its names. Cloudflare keeps
 // listing those.
@@ -204,6 +238,9 @@ var kinds = map[string]string{
 	"sni_custom": "Custom", "legacy_custom": "Custom", "mh_custom": "Custom", "keyless": "Keyless",
 }
 
+// Cloudflare gets and renews these by itself.
+var automatic = []string{"universal", "advanced", "total_tls"}
+
 // Packs in these states are not, or not yet, meant to serve visitors.
 var unused = []string{
 	"deleted", "pending_deletion", "deletion_timed_out", "pending_cleanup", "deactivating", "inactive",
@@ -218,21 +255,21 @@ func deployment(z zone, p pack, now time.Time) (d integrations.Deployment, ok bo
 	if kind == "" {
 		kind = p.Type
 	}
-	d = integrations.Deployment{ExternalID: z.ID + "/" + p.ID, Name: z.Name, Names: p.Hosts, Place: kind + " certificate in zone " + z.Name, EndsAt: p.ends()}
+	d = integrations.Deployment{ExternalID: z.ID + "/" + p.ID, Name: z.Name, Names: p.Hosts, Place: kind + " certificate in zone " + z.Name, Reported: p.reported()}
 	if len(p.Hosts) > 0 && !slices.Contains(p.Hosts, z.Name) {
 		d.Name = p.Hosts[0]
 	}
 
 	r := &d.Renewal
 	r.State = integrations.RenewalIdle
-	r.Automatic = slices.Contains([]string{"universal", "advanced", "total_tls"}, p.Type)
+	r.Automatic = slices.Contains(automatic, p.Type)
 	switch {
 	case p.Status == "expired":
 		r.State, r.Detail = integrations.RenewalFailed, "The certificate has expired."
 	case strings.HasSuffix(p.Status, "_timed_out"):
 		step := strings.ReplaceAll(strings.TrimSuffix(p.Status, "_timed_out"), "_", " ")
 		r.State, r.Detail = integrations.RenewalFailed, "Cloudflare gave up after "+step+" took too long."
-		if d.EndsAt == nil {
+		if p.ends() == nil {
 			r.Detail += " It never got a certificate, and no other in this zone covers all of its names."
 		}
 		if z.Type == "partial" {
@@ -246,11 +283,11 @@ func deployment(z zone, p pack, now time.Time) (d integrations.Deployment, ok bo
 		r.State, r.Detail = integrations.RenewalRunning, "Validating the domain."
 	case p.Status == "initializing", p.Status == "pending_issuance", p.Status == "pending_deployment":
 		r.State, r.Detail = integrations.RenewalRunning, "Issuing and deploying the certificate."
-	case r.Automatic && d.EndsAt != nil:
+	case r.Automatic && p.ends() != nil:
 		window := renewalWindow(p.ValidityDays)
-		starts := d.EndsAt.Add(-window)
+		starts := p.ends().Add(-window)
 		r.StartsAt = &starts
-		if d.EndsAt.Sub(now) < window/2 {
+		if p.ends().Sub(now) < window/2 {
 			r.State, r.Detail = integrations.RenewalFailed, "The renewal is overdue."
 		}
 	}

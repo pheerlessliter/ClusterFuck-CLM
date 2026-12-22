@@ -97,7 +97,11 @@ func deployment(s site, cert *certificate, now time.Time) integrations.Deploymen
 		d.Renewal.State, d.Renewal.Detail = integrations.RenewalFailed, "Netlify has no certificate for this custom domain."
 		return d
 	}
-	d.Names, d.EndsAt = cert.Domains, cert.ExpiresAt
+	d.Names = cert.Domains
+	if cert.ExpiresAt != nil {
+		// Netlify does not say who issued it.
+		d.Reported = []integrations.Reported{{ExternalID: s.ID, Names: cert.Domains, NotAfter: *cert.ExpiresAt}}
+	}
 	d.Renewal.Automatic = !strings.Contains(cert.State, "custom")
 	switch {
 	case d.Renewal.Automatic && cert.ExpiresAt != nil && cert.ExpiresAt.Sub(now) < late:

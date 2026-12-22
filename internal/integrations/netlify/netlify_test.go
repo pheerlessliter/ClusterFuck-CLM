@@ -42,7 +42,7 @@ func TestDeployments(t *testing.T) {
 			t.Errorf("%s: %+v, want %s", id, got[id].Renewal, want)
 		}
 	}
-	if d := got["1"]; d.Name != "good.example" || len(d.Names) != 2 || d.EndsAt == nil || !d.Renewal.Automatic || got["5"].Renewal.Automatic {
+	if d := got["1"]; d.Name != "good.example" || len(d.Names) != 2 || len(d.Reported) != 1 || len(d.Reported[0].Names) != 2 || !d.Renewal.Automatic || got["5"].Renewal.Automatic {
 		t.Errorf("got %+v", d)
 	}
 }
