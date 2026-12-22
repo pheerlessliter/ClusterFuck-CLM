@@ -12,10 +12,12 @@ RUN go mod download
 COPY . .
 COPY --from=web /src/web/dist ./web/dist
 ARG TARGETOS TARGETARCH VERSION=dev
-RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /clm ./cmd/clm
+RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o /clm ./cmd/clm && mkdir /data
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /clm /clm
+# Holds the master key. The nonroot user must own it for a new volume to be writable.
+COPY --from=build --chown=65532:65532 /data /data
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s CMD ["/clm", "health"]
 ENTRYPOINT ["/clm"]

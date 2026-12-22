@@ -4,8 +4,8 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log. It does not connect to CAs or CDNs yet, and it
-does not issue or renew anything.
+teams, roles and an audit log, plus a read-only HydrantID integration. It does
+not connect to CDNs yet, and it does not issue or renew anything.
 
 ## Try it
 
@@ -16,8 +16,8 @@ docker compose up --build --detach
 docker compose logs clm   # shows the generated admin password on first start
 ```
 
-Open <http://localhost:8080> and sign in as `admin`. Add some hostnames, or
-import PEM files you already have. To choose the first password yourself, put
+Open <http://localhost:8080> and sign in as `admin`. Add some hostnames,
+connect a CA, or import PEM files you already have. To choose the first password yourself, put
 `CLM_ADMIN_PASSWORD=...` (12 characters or more) in a `.env` file before the
 first start.
 
@@ -32,14 +32,32 @@ first start.
   renewal that was never deployed cannot hide.
 - **Private keys are not stored.** An import that contains one is refused.
 
+## Integrations
+
+| System | What it brings in |
+| --- | --- |
+| HydrantID | Issued certificates, revocations, and when each domain validation ends |
+
+An admin connects a system on the Integrations page. Each one syncs every hour,
+and adds to the same records that scans and imports use. Certificates that
+ended more than 30 days before they were first seen are left out. Disconnecting
+a system deletes its credentials and keeps the certificates it found.
+
+Credentials are encrypted before they reach the database, with a key kept in
+the file named by `CLM_MASTER_KEY_FILE`. **Back that file up, separately from the
+database.** Without it, every integration's credentials must be entered again.
+
+For HydrantID, create an API key for a user who can only read. The key sees the
+certificates that user sees.
+
 ## Roles
 
 | Role | Can do |
 | --- | --- |
 | Viewer | See everything except users and the activity log |
 | Member | Also import, add hostnames, and hand over certificates their teams own |
-| Operator | Also set the owner of any certificate and read the activity log |
-| Admin | Also manage users and teams |
+| Operator | Also set the owner of any certificate, start a sync, and read the activity log |
+| Admin | Also manage users, teams and integrations |
 
 Finding or importing a certificate does not make you its owner. An operator
 assigns the first owner, because owners will be able to change certificates
@@ -63,6 +81,8 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `PORT` | `8080` | Port to listen on |
 | `CLM_PUBLIC_URL` | | The address people use. Set it to an `https://` address in production, which also restricts session cookies to HTTPS |
 | `CLM_ADMIN_PASSWORD` | generated | Password for the first `admin` user. Ignored after that |
+| `CLM_MASTER_KEY_FILE` | | File holding the key that encrypts integration credentials. Created if missing. Integrations need it |
+| `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration |
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |
 | `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks of loopback and link-local addresses |

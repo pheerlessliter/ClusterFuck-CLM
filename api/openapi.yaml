@@ -17,6 +17,8 @@ tags:
   - name: Session
   - name: Certificates
   - name: Locations
+  - name: Domains
+  - name: Integrations
   - name: Access
   - name: System
 paths:
@@ -172,7 +174,7 @@ paths:
             one is not seen at any location. A certificate that is still being
             served is never `replaced`, so a renewal that was not deployed stays
             visible. `expiring` means the last third of its life, up to 30 days.
-          schema: { type: string, enum: [valid, expiring, expired, replaced] }
+          schema: { type: string, enum: [valid, expiring, expired, revoked, replaced] }
         - name: ownerTeamId
           in: query
           schema: { type: string, format: uuid }
@@ -342,6 +344,138 @@ paths:
       tags: [Locations]
       summary: Check a hostname now
       x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+  /domains:
+    get:
+      operationId: listDomains
+      tags: [Domains]
+      summary: List domain validations, soonest to end first
+      description: |
+        Validation belongs to a CA, so a domain appears once for each
+        integration that validates it.
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: status
+          in: query
+          schema: { type: string, enum: [valid, expiring, expired, pending] }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DomainPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /integration-kinds:
+    get:
+      operationId: listIntegrationKinds
+      tags: [Integrations]
+      summary: Systems that can be connected, and the settings each needs
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/IntegrationKind" }
+        default: { $ref: "#/components/responses/Error" }
+  /integrations:
+    get:
+      operationId: listIntegrations
+      tags: [Integrations]
+      summary: List integrations
+      description: Secret settings are never returned.
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Integration" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createIntegration
+      tags: [Integrations]
+      summary: Connect a system
+      description: The first sync starts right away.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, name, settings]
+              properties:
+                kind: { type: string, maxLength: 50 }
+                name: { $ref: "#/components/schemas/Name" }
+                settings: { $ref: "#/components/schemas/IntegrationSettings" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Integration" }
+        default: { $ref: "#/components/responses/Error" }
+  /integrations/{id}:
+    put:
+      operationId: updateIntegration
+      tags: [Integrations]
+      summary: Change an integration
+      description: A secret setting that is left out or blank keeps its stored value.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, enabled, settings]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                enabled: { type: boolean }
+                settings: { $ref: "#/components/schemas/IntegrationSettings" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Integration" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteIntegration
+      tags: [Integrations]
+      summary: Disconnect a system
+      description: |
+        Deletes its credentials and domain validations. Certificates it found
+        stay in the inventory.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /integrations/{id}/sync:
+    post:
+      operationId: syncIntegration
+      tags: [Integrations]
+      summary: Sync an integration now
+      x-min-role: operator
       parameters: [{ $ref: "#/components/parameters/Id" }]
       responses:
         "202":
@@ -617,7 +751,7 @@ components:
         secret: { type: string, description: Shown once. Send it as a bearer token. }
     CertificateStatus:
       type: string
-      enum: [valid, expiring, expired, replaced]
+      enum: [valid, expiring, expired, revoked, replaced]
     Certificate:
       type: object
       required:
@@ -650,20 +784,22 @@ components:
         total: { type: integer }
     CertificateSummary:
       type: object
-      required: [total, expired, expiring, unowned, locationUnknown, locations, locationProblems]
+      required: [total, expired, expiring, revoked, unowned, locationUnknown, locations, locationProblems]
       properties:
         total: { type: integer }
         expired: { type: integer }
         expiring: { type: integer }
+        revoked: { type: integer, description: Leaves out revoked certificates that have been replaced }
         unowned: { type: integer }
         locationUnknown: { type: integer }
         locations: { type: integer }
         locationProblems: { type: integer }
     Sighting:
       type: object
-      required: [source, locationId, location, firstSeen, lastSeen, current]
+      required: [source, locationId, location, integration, firstSeen, lastSeen, current]
       properties:
-        source: { type: string, enum: [scan, import] }
+        source: { type: string, enum: [scan, import, integration] }
+        integration: { type: string, nullable: true, description: Name of the integration that reported it }
         locationId: { type: string, format: uuid, nullable: true }
         location: { type: string, nullable: true, example: "www.example.com:443" }
         firstSeen: { type: string, format: date-time }
@@ -671,12 +807,13 @@ components:
         current: { type: boolean, description: False once a later check no longer finds it there }
     CertificateDetail:
       type: object
-      required: [certificate, subject, signatureAlgorithm, pem, sightings, canSetOwner]
+      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, canSetOwner]
       properties:
         certificate: { $ref: "#/components/schemas/Certificate" }
         subject: { type: string }
         signatureAlgorithm: { type: string }
         pem: { type: string }
+        revokedAt: { type: string, format: date-time, nullable: true }
         sightings: { type: array, items: { $ref: "#/components/schemas/Sighting" } }
         canSetOwner: { type: boolean, description: Whether you may change the owning team }
     ImportResult:
@@ -731,6 +868,60 @@ components:
         error: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time, nullable: true }
+    Domain:
+      type: object
+      required: [id, name, integration, status, method, validUntil]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        integration: { type: string, description: Name of the integration whose CA validates it }
+        status: { type: string, enum: [valid, expiring, expired, pending] }
+        method: { type: string }
+        validUntil: { type: string, format: date-time, nullable: true }
+    DomainPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Domain" } }
+        total: { type: integer }
+    IntegrationSettings:
+      type: object
+      maxProperties: 50
+      additionalProperties: { type: string, maxLength: 10000 }
+    IntegrationField:
+      type: object
+      required: [name, label, help, secret, optional, options]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        help: { type: string }
+        secret: { type: boolean }
+        optional: { type: boolean }
+        options: { type: array, items: { type: string }, description: "If not empty, the only values allowed" }
+    IntegrationKind:
+      type: object
+      required: [id, name, description, fields]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        description: { type: string }
+        fields: { type: array, items: { $ref: "#/components/schemas/IntegrationField" } }
+    Integration:
+      type: object
+      required:
+        [id, kind, name, enabled, settings, syncing, lastSyncAt, lastSuccessAt, problem, certificateCount, domainCount]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        name: { type: string }
+        enabled: { type: boolean }
+        settings: { $ref: "#/components/schemas/IntegrationSettings" }
+        syncing: { type: boolean }
+        lastSyncAt: { type: string, format: date-time, nullable: true }
+        lastSuccessAt: { type: string, format: date-time, nullable: true }
+        problem: { type: string, nullable: true }
+        certificateCount: { type: integer }
+        domainCount: { type: integer }
     AuditEvent:
       type: object
       required: [id, at, actor, action, target, detail]

@@ -1,0 +1,93 @@
+// Package integrations defines what a connection to an outside system can do.
+// The rest of the application asks for a capability and never for a vendor.
+package integrations
+
+import (
+	"context"
+	"crypto/x509"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+type Field struct {
+	Name     string
+	Label    string
+	Help     string
+	Secret   bool
+	Options  []string // if set, the only values allowed; the first is the default
+	Optional bool
+}
+
+// Kind describes a system that can be connected.
+type Kind struct {
+	ID          string
+	Name        string
+	Description string
+	Fields      []Field
+	// Connect makes a client from complete settings. It does no network traffic.
+	Connect func(settings map[string]string) (any, error)
+}
+
+// Certificate is one certificate as reported by an outside system.
+type Certificate struct {
+	ExternalID string
+	X509       *x509.Certificate // nil when it is already known
+	RevokedAt  *time.Time
+}
+
+// Known tells a CertificateLister what an earlier sync has already saved, so
+// that it only downloads what is new.
+type Known struct{ Revoked bool }
+
+type CertificateLister interface {
+	// Certificates calls save for every certificate. It returns how many
+	// were left out because they could not be read.
+	Certificates(ctx context.Context, known map[string]Known, save func(Certificate) error) (skipped int, err error)
+}
+
+type Domain struct {
+	ExternalID string
+	Name       string
+	Validated  bool
+	ValidUntil *time.Time
+	Method     string
+}
+
+type DomainLister interface {
+	// Domains returns every domain the system validates.
+	Domains(ctx context.Context) ([]Domain, error)
+}
+
+// Split checks settings against the kind's fields and separates out the
+// secret ones. Blank secrets fall back to those in old.
+func (k Kind) Split(in, old map[string]string) (settings, secrets map[string]string, err error) {
+	settings, secrets = map[string]string{}, map[string]string{}
+	for name := range in {
+		if !slices.ContainsFunc(k.Fields, func(f Field) bool { return f.Name == name }) {
+			return nil, nil, fmt.Errorf("%s has no setting called %q", k.Name, name)
+		}
+	}
+	for _, f := range k.Fields {
+		v := strings.TrimSpace(in[f.Name])
+		if v == "" && f.Secret {
+			v = old[f.Name]
+		}
+		if v == "" && len(f.Options) > 0 {
+			v = f.Options[0]
+		}
+		if v == "" && !f.Optional {
+			return nil, nil, fmt.Errorf("%s is required", f.Label)
+		}
+		if len(f.Options) > 0 && !slices.Contains(f.Options, v) {
+			return nil, nil, fmt.Errorf("%s must be one of: %s", f.Label, strings.Join(f.Options, ", "))
+		}
+		if f.Secret {
+			secrets[f.Name] = v
+		} else {
+			settings[f.Name] = v
+		}
+	}
+	return settings, secrets, nil
+}

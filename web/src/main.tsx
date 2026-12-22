@@ -5,6 +5,7 @@ import { BrowserRouter, NavLink, Route, Routes } from "react-router";
 import { Account, Activity, People } from "./access";
 import { atLeast, queryClient } from "./api";
 import { Hostnames } from "./hostnames";
+import { Domains, Integrations } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
 import { SignIn, signOut, useSession } from "./session";
 import "./style.css";
@@ -34,6 +35,8 @@ function App() {
             Certificates
           </NavLink>
           <NavLink to="/hostnames">Hostnames</NavLink>
+          <NavLink to="/domains">Domains</NavLink>
+          <NavLink to="/integrations">Integrations</NavLink>
           <NavLink to="/teams">Teams</NavLink>
           {atLeast(me.role, "operator") && <NavLink to="/activity">Activity</NavLink>}
         </nav>
@@ -48,6 +51,8 @@ function App() {
         <Route path="/" element={<Inventory />} />
         <Route path="/certificates/:id" element={<CertificatePage />} />
         <Route path="/hostnames" element={<Hostnames />} />
+        <Route path="/domains" element={<Domains />} />
+        <Route path="/integrations" element={<Integrations />} />
         <Route path="/teams" element={<People />} />
         {atLeast(me.role, "operator") && <Route path="/activity" element={<Activity />} />}
         <Route path="/account" element={<Account />} />

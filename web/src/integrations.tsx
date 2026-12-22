@@ -1,0 +1,306 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useState } from "react";
+import { api, atLeast, call, queryClient, type Schemas } from "./api";
+import { useMe } from "./session";
+import { Dialog, ErrorNote, formatDate, fromNow, Pager } from "./ui";
+
+type Integration = Schemas["Integration"];
+type Kind = Schemas["IntegrationKind"];
+
+const refresh = () =>
+  Promise.all(
+    ["integrations", "certificates", "domains"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })),
+  );
+
+const useIntegrations = () =>
+  useQuery({
+    queryKey: ["integrations"],
+    queryFn: () => call(api.GET("/integrations")),
+    refetchInterval: (s) => (s.state.data?.some((i) => i.syncing) ? 2000 : 30_000),
+  });
+
+export function Integrations() {
+  const me = useMe();
+  const admin = me.role === "admin";
+  const kinds = useQuery({ queryKey: ["integration-kinds"], queryFn: () => call(api.GET("/integration-kinds")) });
+  const list = useIntegrations();
+  const [editing, setEditing] = useState<{ kind: Kind; integration: Integration | null } | null>(null);
+
+  // What a sync found belongs on the other pages too.
+  const syncing = list.data?.some((i) => i.syncing);
+  useEffect(() => {
+    if (syncing === false) refresh();
+  }, [syncing]);
+
+  return (
+    <main>
+      <div className="title">
+        <h1>Integrations</h1>
+      </div>
+      <ErrorNote error={list.error ?? kinds.error} />
+      {list.data?.length === 0 && (
+        <p className="empty">
+          Nothing connected yet. {admin ? "Connect a system below" : "An admin can connect a system"} to bring in its
+          certificates.
+        </p>
+      )}
+      <ul className="rows">
+        {list.data?.map((i) => {
+          const kind = kinds.data?.find((k) => k.id === i.kind);
+          return (
+            <Row
+              key={i.id}
+              integration={i}
+              kind={kind}
+              canSync={atLeast(me.role, "operator")}
+              onEdit={admin && kind ? () => setEditing({ kind, integration: i }) : undefined}
+            />
+          );
+        })}
+      </ul>
+      {admin && (
+        <>
+          <div className="title">
+            <h2>Connect a system</h2>
+          </div>
+          <ul className="rows">
+            {kinds.data?.map((k) => (
+              <li key={k.id}>
+                <strong>{k.name}</strong>
+                <small>{k.description}</small>
+                <button type="button" onClick={() => setEditing({ kind: k, integration: null })}>
+                  Connect
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {editing && <EditDialog {...editing} onClose={() => setEditing(null)} />}
+    </main>
+  );
+}
+
+function Row(props: { integration: Integration; kind?: Kind; canSync: boolean; onEdit?: () => void }) {
+  const { integration: i, kind, canSync, onEdit } = props;
+  const sync = useMutation({
+    mutationFn: () => call(api.POST("/integrations/{id}/sync", { params: { path: { id: i.id } } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["integrations"] }),
+  });
+  const [tone, label] = !i.enabled
+    ? ["replaced", "Turned off"]
+    : i.syncing
+      ? ["replaced", "Syncing"]
+      : i.problem
+        ? ["expired", i.problem]
+        : ["valid", "Healthy"];
+  return (
+    <li>
+      <strong>{i.name}</strong>
+      <small>
+        <span className={`status ${tone}`}>{label}</span>
+      </small>
+      <small>
+        {kind?.name ?? i.kind}, {i.certificateCount} certificate{i.certificateCount === 1 ? "" : "s"}, {i.domainCount}{" "}
+        domain{i.domainCount === 1 ? "" : "s"}.{" "}
+        {i.lastSuccessAt ? `Last complete sync ${fromNow(i.lastSuccessAt)}.` : "No complete sync yet."}
+      </small>
+      <ErrorNote error={sync.error} />
+      <span className="actions">
+        {canSync && i.enabled && (
+          <button type="button" disabled={i.syncing || sync.isPending} onClick={() => sync.mutate()}>
+            Sync now
+          </button>
+        )}
+        {onEdit && (
+          <button type="button" onClick={onEdit}>
+            Edit
+          </button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: Integration | null; onClose: () => void }) {
+  const [name, setName] = useState(integration?.name ?? kind.name);
+  const [enabled, setEnabled] = useState(integration?.enabled ?? true);
+  const [settings, setSettings] = useState<Record<string, string>>(() =>
+    Object.fromEntries(kind.fields.map((f) => [f.name, integration?.settings[f.name] ?? f.options[0] ?? ""])),
+  );
+  const [confirming, setConfirming] = useState(false);
+  const done = async () => {
+    await refresh();
+    onClose();
+  };
+  const save = useMutation({
+    mutationFn: () =>
+      call(
+        integration
+          ? api.PUT("/integrations/{id}", {
+              params: { path: { id: integration.id } },
+              body: { name, enabled, settings },
+            })
+          : api.POST("/integrations", { body: { kind: kind.id, name, settings } }),
+      ),
+    onSuccess: done,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => call(api.DELETE("/integrations/{id}", { params: { path: { id } } })),
+    onSuccess: done,
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    save.mutate();
+  };
+  return (
+    <Dialog title={integration ? `Edit ${integration.name}` : `Connect ${kind.name}`} onClose={onClose}>
+      <form onSubmit={submit}>
+        <label>
+          Name
+          <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        </label>
+        {kind.fields.map((f) => {
+          const value = settings[f.name] ?? "";
+          const set = (v: string) => setSettings({ ...settings, [f.name]: v });
+          const kept = f.secret && !!integration;
+          return (
+            <label key={f.name}>
+              {f.label}
+              {f.optional && " (optional)"}
+              {f.options.length > 0 ? (
+                <select value={value} onChange={(e) => set(e.target.value)}>
+                  {f.options.map((o) => (
+                    <option key={o}>{o}</option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type={f.secret ? "password" : "text"}
+                  autoComplete={f.secret ? "new-password" : "off"}
+                  spellCheck={false}
+                  required={!f.optional && !kept}
+                  value={value}
+                  onChange={(e) => set(e.target.value)}
+                />
+              )}
+              {(kept || f.help) && <small>{kept ? "Leave blank to keep the current one." : f.help}</small>}
+            </label>
+          );
+        })}
+        {integration && (
+          <label className="check">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            Sync automatically
+          </label>
+        )}
+        {confirming && <p>Its credentials and domain list will be deleted. Certificates it found stay.</p>}
+        <ErrorNote error={save.error ?? remove.error} />
+        <span className="actions">
+          <button className="primary" disabled={save.isPending}>
+            {integration ? "Save" : "Connect"}
+          </button>
+          {integration && (
+            <button
+              type="button"
+              className="danger"
+              disabled={remove.isPending}
+              onClick={() => (confirming ? remove.mutate(integration.id) : setConfirming(true))}
+            >
+              {confirming ? "Confirm disconnect" : "Disconnect"}
+            </button>
+          )}
+        </span>
+      </form>
+    </Dialog>
+  );
+}
+
+const limit = 50;
+const statusLabel = { valid: "Valid", expiring: "Expiring", expired: "Expired", pending: "Not validated" };
+type Status = keyof typeof statusLabel;
+
+export function Domains() {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<Status | "">("");
+  const [offset, setOffset] = useState(0);
+  const query = { q: q || undefined, status: status || undefined, limit, offset };
+  const list = useQuery({
+    queryKey: ["domains", query],
+    queryFn: () => call(api.GET("/domains", { params: { query } })),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <main>
+      <div className="title">
+        <h1>Domains</h1>
+      </div>
+      <div className="filters">
+        <input
+          type="search"
+          aria-label="Search domains"
+          placeholder="Search domains"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOffset(0);
+          }}
+        />
+        <select
+          aria-label="Status"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value as Status | "");
+            setOffset(0);
+          }}
+        >
+          <option value="">Any status</option>
+          {Object.entries(statusLabel).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNote error={list.error} />
+      {list.data?.items.length === 0 && (
+        <p className="empty">
+          {q || status
+            ? "No domains match."
+            : "No domains yet. They come from integrations with CAs, which must validate a domain before issuing for it."}
+        </p>
+      )}
+      {!!list.data?.items.length && (
+        <table>
+          <thead>
+            <tr>
+              <th>Domain</th>
+              <th>Validation</th>
+              <th>Method</th>
+              <th>Validated for</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.map((d) => (
+              <tr key={d.id}>
+                <td data-label="Domain">
+                  <strong>{d.name}</strong>
+                </td>
+                <td data-label="Validation">
+                  <span className={`status ${d.status === "pending" ? "expiring" : d.status}`}>
+                    {statusLabel[d.status]}
+                    {d.validUntil && d.status !== "pending" && `, ${d.status === "expired" ? "ended" : "ends"} ${fromNow(d.validUntil)}`}
+                  </span>
+                  {d.validUntil && <small>{formatDate(d.validUntil)}</small>}
+                </td>
+                <td data-label="Method">{d.method}</td>
+                <td data-label="For">{d.integration}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {list.data && <Pager offset={offset} limit={limit} total={list.data.total} onChange={setOffset} />}
+    </main>
+  );
+}

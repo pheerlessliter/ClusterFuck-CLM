@@ -19,7 +19,9 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/testcert"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/worker"
@@ -30,9 +32,12 @@ const password = "correct horse battery"
 var databases atomic.Int64
 
 type fixture struct {
-	t     *testing.T
-	url   string
-	store *store.Store
+	t       *testing.T
+	url     string
+	store   *store.Store
+	secrets *secrets.Box
+	fake    *fakeCA
+	kinds   []integrations.Kind
 }
 
 // setup gives each test its own database on the server at TEST_DATABASE_URL.
@@ -71,13 +76,20 @@ func setup(t *testing.T) *fixture {
 	if created, err := api.CreateFirstAdmin(ctx, st, "another password"); err != nil || created {
 		t.Fatal("a second first admin was created", err)
 	}
-	handler, err := (&api.Server{Store: st, Version: "test"}).Handler()
+	box, err := secrets.New(make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fixture{t: t, store: st, secrets: box, fake: &fakeCA{}}
+	f.kinds = []integrations.Kind{f.fake.kind()}
+	handler, err := (&api.Server{Store: st, Version: "test", Kinds: f.kinds, Secrets: f.secrets}).Handler()
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewServer(handler)
 	t.Cleanup(srv.Close)
-	return &fixture{t, srv.URL + "/api/v1", st}
+	f.url = srv.URL + "/api/v1"
+	return f
 }
 
 type client struct {
@@ -396,7 +408,7 @@ func TestMonitoring(t *testing.T) {
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		admin.want(200, "GET", "/locations", nil, &page)
-		if page.Items[0].Status != api.Pending && page.Items[1].Status != api.Pending {
+		if page.Items[0].Status != api.LocationStatusPending && page.Items[1].Status != api.LocationStatusPending {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -405,7 +417,7 @@ func TestMonitoring(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	bad, good := page.Items[0], page.Items[1]
-	if bad.Problem == nil || !strings.Contains(*bad.Problem, "refused") || good.Status != api.Ok || len(good.Certificates) != 1 {
+	if bad.Problem == nil || !strings.Contains(*bad.Problem, "refused") || good.Status != api.LocationStatusOk || len(good.Certificates) != 1 {
 		t.Fatalf("got %+v and %+v", bad, good)
 	}
 	firstID := good.Certificates[0].Id

@@ -121,7 +121,7 @@ func SaveCertificate(ctx context.Context, q Querier, c *certs.Certificate) (id u
 func SaveSighting(ctx context.Context, q Querier, certificate uuid.UUID, source string, location *uuid.UUID) error {
 	_, err := q.Exec(ctx, `
 		INSERT INTO sightings (certificate_id, source, location_id) VALUES ($1, $2, $3)
-		ON CONFLICT (certificate_id, source, location_id)
+		ON CONFLICT ON CONSTRAINT sightings_once
 		DO UPDATE SET last_seen = now(), current = true`, certificate, source, location)
 	return err
 }

@@ -21,6 +21,8 @@ import (
 
 	apispec "github.com/pheerlessliter/clusterfuck-clm/api"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/auth"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 )
 
@@ -35,6 +37,8 @@ const (
 type Server struct {
 	Store   *store.Store
 	Version string
+	Kinds   []integrations.Kind
+	Secrets *secrets.Box
 	// SecureCookies must be on whenever the site is served over HTTPS.
 	SecureCookies bool
 

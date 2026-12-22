@@ -271,6 +271,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List domain validations, soonest to end first
+         * @description Validation belongs to a CA, so a domain appears once for each
+         *     integration that validates it.
+         */
+        get: operations["listDomains"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integration-kinds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Systems that can be connected, and the settings each needs */
+        get: operations["listIntegrationKinds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List integrations
+         * @description Secret settings are never returned.
+         */
+        get: operations["listIntegrations"];
+        put?: never;
+        /**
+         * Connect a system
+         * @description The first sync starts right away.
+         */
+        post: operations["createIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change an integration
+         * @description A secret setting that is left out or blank keeps its stored value.
+         */
+        put: operations["updateIntegration"];
+        post?: never;
+        /**
+         * Disconnect a system
+         * @description Deletes its credentials and domain validations. Certificates it found
+         *     stay in the inventory.
+         */
+        delete: operations["deleteIntegration"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/{id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sync an integration now */
+        post: operations["syncIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{id}": {
         parameters: {
             query?: never;
@@ -456,7 +560,7 @@ export interface components {
             secret: string;
         };
         /** @enum {string} */
-        CertificateStatus: "valid" | "expiring" | "expired" | "replaced";
+        CertificateStatus: "valid" | "expiring" | "expired" | "revoked" | "replaced";
         Certificate: {
             /** Format: uuid */
             id: string;
@@ -492,6 +596,8 @@ export interface components {
             total: number;
             expired: number;
             expiring: number;
+            /** @description Leaves out revoked certificates that have been replaced */
+            revoked: number;
             unowned: number;
             locationUnknown: number;
             locations: number;
@@ -499,7 +605,9 @@ export interface components {
         };
         Sighting: {
             /** @enum {string} */
-            source: "scan" | "import";
+            source: "scan" | "import" | "integration";
+            /** @description Name of the integration that reported it */
+            integration: string | null;
             /** Format: uuid */
             locationId: string | null;
             /** @example www.example.com:443 */
@@ -516,6 +624,8 @@ export interface components {
             subject: string;
             signatureAlgorithm: string;
             pem: string;
+            /** Format: date-time */
+            revokedAt: string | null;
             sightings: components["schemas"]["Sighting"][];
             /** @description Whether you may change the owning team */
             canSetOwner: boolean;
@@ -566,6 +676,56 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             finishedAt: string | null;
+        };
+        Domain: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Name of the integration whose CA validates it */
+            integration: string;
+            /** @enum {string} */
+            status: "valid" | "expiring" | "expired" | "pending";
+            method: string;
+            /** Format: date-time */
+            validUntil: string | null;
+        };
+        DomainPage: {
+            items: components["schemas"]["Domain"][];
+            total: number;
+        };
+        IntegrationSettings: {
+            [key: string]: string;
+        };
+        IntegrationField: {
+            name: string;
+            label: string;
+            help: string;
+            secret: boolean;
+            optional: boolean;
+            /** @description If not empty, the only values allowed */
+            options: string[];
+        };
+        IntegrationKind: {
+            id: string;
+            name: string;
+            description: string;
+            fields: components["schemas"]["IntegrationField"][];
+        };
+        Integration: {
+            /** Format: uuid */
+            id: string;
+            kind: string;
+            name: string;
+            enabled: boolean;
+            settings: components["schemas"]["IntegrationSettings"];
+            syncing: boolean;
+            /** Format: date-time */
+            lastSyncAt: string | null;
+            /** Format: date-time */
+            lastSuccessAt: string | null;
+            problem: string | null;
+            certificateCount: number;
+            domainCount: number;
         };
         AuditEvent: {
             /** Format: int64 */
@@ -805,7 +965,7 @@ export interface operations {
                  *     served is never `replaced`, so a renewal that was not deployed stays
                  *     visible. `expiring` means the last third of its life, up to 30 days.
                  */
-                status?: "valid" | "expiring" | "expired" | "replaced";
+                status?: "valid" | "expiring" | "expired" | "revoked" | "replaced";
                 ownerTeamId?: string;
                 unowned?: boolean;
                 /** @description Only certificates not currently seen at any location */
@@ -1007,6 +1167,178 @@ export interface operations {
         };
     };
     checkLocation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Queued */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDomains: {
+        parameters: {
+            query?: {
+                q?: string;
+                status?: "valid" | "expiring" | "expired" | "pending";
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DomainPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listIntegrationKinds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationKind"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listIntegrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    kind: string;
+                    name: components["schemas"]["Name"];
+                    settings: components["schemas"]["IntegrationSettings"];
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    name: components["schemas"]["Name"];
+                    enabled: boolean;
+                    settings: components["schemas"]["IntegrationSettings"];
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Integration"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    syncIntegration: {
         parameters: {
             query?: never;
             header?: never;

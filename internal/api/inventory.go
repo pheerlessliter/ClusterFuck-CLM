@@ -104,11 +104,11 @@ func (s *Server) ListCertificates(ctx context.Context, r ListCertificatesRequest
 func (s *Server) GetCertificateSummary(ctx context.Context, _ GetCertificateSummaryRequestObject) (GetCertificateSummaryResponseObject, error) {
 	var out CertificateSummary
 	err := s.Store.QueryRow(ctx, `
-		SELECT count(*), count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'expiring'),
+		SELECT count(*), count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'expiring'), count(*) FILTER (WHERE status = 'revoked'),
 		       count(*) FILTER (WHERE owner_team_id IS NULL), count(*) FILTER (WHERE location_count = 0),
 		       (SELECT count(*) FROM locations), (SELECT count(*) FROM locations WHERE problem IS NOT NULL)
 		FROM certificate_inventory`).
-		Scan(&out.Total, &out.Expired, &out.Expiring, &out.Unowned, &out.LocationUnknown, &out.Locations, &out.LocationProblems)
+		Scan(&out.Total, &out.Expired, &out.Expiring, &out.Revoked, &out.Unowned, &out.LocationUnknown, &out.Locations, &out.LocationProblems)
 	return GetCertificateSummary200JSONResponse(out), err
 }
 
@@ -116,8 +116,8 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	var out CertificateDetail
 	var ownerID *uuid.UUID
 	var ownerName *string
-	fields := append(certificateFields(&out.Certificate, &ownerID, &ownerName), &out.Subject, &out.SignatureAlgorithm, &out.Pem)
-	if err := s.Store.QueryRow(ctx, `SELECT `+certificateColumns+`, subject, signature_algorithm, pem
+	fields := append(certificateFields(&out.Certificate, &ownerID, &ownerName), &out.Subject, &out.SignatureAlgorithm, &out.Pem, &out.RevokedAt)
+	if err := s.Store.QueryRow(ctx, `SELECT `+certificateColumns+`, subject, signature_algorithm, pem, revoked_at
 		FROM certificate_inventory WHERE id = $1`, r.Id).Scan(fields...); err != nil {
 		return nil, err
 	}
@@ -125,8 +125,8 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	out.CanSetOwner = identityFrom(ctx).canSetOwner(ownerID)
 
 	rows, err := s.Store.Query(ctx, `
-		SELECT s.source, s.location_id, l.host, l.port, s.first_seen, s.last_seen, s.current
-		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id
+		SELECT s.source, s.location_id, l.host, l.port, i.name, s.first_seen, s.last_seen, s.current
+		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN integrations i ON i.id = s.integration_id
 		WHERE s.certificate_id = $1 ORDER BY s.current DESC, s.last_seen DESC`, r.Id)
 	if err != nil {
 		return nil, err
@@ -134,7 +134,7 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	sightings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (x Sighting, err error) {
 		var host *string
 		var port *int
-		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.FirstSeen, &x.LastSeen, &x.Current)
+		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current)
 		if host != nil {
 			where := net.JoinHostPort(*host, strconv.Itoa(*port))
 			x.Location = &where
@@ -244,11 +244,11 @@ func (s *Server) ListLocations(ctx context.Context, r ListLocationsRequestObject
 		l.CanDelete = id.canDeleteLocation(createdBy)
 		switch {
 		case l.LastCheckedAt == nil:
-			l.Status = Pending
+			l.Status = LocationStatusPending
 		case l.Problem != nil:
-			l.Status = Problem
+			l.Status = LocationStatusProblem
 		default:
-			l.Status = Ok
+			l.Status = LocationStatusOk
 		}
 		return l, err
 	})

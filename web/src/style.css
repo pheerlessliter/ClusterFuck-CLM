@@ -86,13 +86,13 @@ td:first-child a { font-weight: 600; }
 .status { font-weight: 600; }
 .status.valid { color: var(--good); }
 .status.expiring { color: var(--warn); }
-.status.expired { color: var(--bad); }
+.status.expired, .status.revoked { color: var(--bad); }
 .status.replaced { color: var(--muted); }
 
 .life { display: block; height: 5px; width: 100%; max-width: 170px; margin: 5px 0; border-radius: 3px; background: var(--line); overflow: hidden; }
 .life span { display: block; height: 100%; background: var(--good); }
 .life.expiring span { background: var(--warn); }
-.life.expired span { background: var(--bad); }
+.life.expired span, .life.revoked span { background: var(--bad); }
 .life.replaced span { background: var(--muted); }
 .headline { margin: -12px 0 32px; font-size: 17px; }
 .headline .life { max-width: none; height: 9px; border-radius: 5px; margin: 10px 0 6px; }
@@ -108,7 +108,8 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .rows strong { grid-column: 1; overflow-wrap: anywhere; }
 .rows small { grid-column: 1; }
-.rows button { grid-column: 2; grid-row: 1 / span 2; }
+.rows .error { grid-column: 1; }
+.rows > li > button, .rows .actions { grid-column: 2; grid-row: 1 / span 3; }
 
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .pager span { color: var(--muted); margin-right: 6px; }
