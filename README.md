@@ -104,6 +104,26 @@ For Cloudflare, create an API token with Zone Read, and SSL and Certificates
 Read. For Netlify, create a personal access token. Netlify has no read-only
 tokens, so use a user with as little access as possible.
 
+## Alerts
+
+An admin adds Slack or any other webhook on the Integrations page. Every five
+minutes, each one gets a single message with what is new, what got worse, and what
+is no longer a problem. It gets nothing when nothing changed.
+
+| What | When |
+| --- | --- |
+| Certificates | 30, 14, 7, 3 and 1 days before they end, then when they end. Sooner than 30 days for short-lived ones. Also when one in use is revoked |
+| Certificates that a platform renews by itself | Only when the renewal is stuck, or 14 days are left |
+| Domain validations | On the same days as certificates |
+| Hostnames | When the certificate served is wrong, or two checks in a row cannot connect |
+| Integrations | After 6 hours without a complete sync |
+
+Certificates that nothing uses, or that have been replaced, are left out. Set
+`CLM_PUBLIC_URL` to get links in the messages.
+
+For Slack, create an app with an
+[incoming webhook](https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/).
+
 ## Roles
 
 | Role | Can do |
@@ -140,7 +160,7 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |
-| `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks of loopback and link-local addresses |
+| `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks of, and webhooks to, loopback and link-local addresses, and webhooks without HTTPS |
 
 The server speaks plain HTTP. Put it behind a load balancer or reverse proxy
 that handles HTTPS.

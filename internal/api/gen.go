@@ -469,6 +469,8 @@ type IntegrationField struct {
 
 // IntegrationKind defines model for IntegrationKind.
 type IntegrationKind struct {
+	// Alerts True if it sends alerts, instead of bringing anything in
+	Alerts      bool               `json:"alerts"`
 	Description string             `json:"description"`
 	Fields      []IntegrationField `json:"fields"`
 	Id          string             `json:"id"`

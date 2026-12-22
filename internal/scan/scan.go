@@ -150,7 +150,7 @@ func (s *Scanner) verify(host string, chain []*x509.Certificate) string {
 func (s *Scanner) handshake(ctx context.Context, host string, port int, cfg *tls.Config) ([]*x509.Certificate, error) {
 	ctx, cancel := context.WithTimeout(ctx, s.Timeout)
 	defer cancel()
-	dialer := net.Dialer{Control: s.control}
+	dialer := net.Dialer{Control: s.Control}
 	conn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return nil, err
@@ -174,9 +174,9 @@ func (s *Scanner) handshake(ctx context.Context, host string, port int, cfg *tls
 
 var errLocal = errors.New("local addresses are not allowed")
 
-// control runs after name resolution, so a hostname cannot be used to reach an
+// Control is for net.Dialer. It runs after name resolution, so a hostname cannot be used to reach an
 // address that would be refused directly.
-func (s *Scanner) control(_, address string, _ syscall.RawConn) error {
+func (s *Scanner) Control(_, address string, _ syscall.RawConn) error {
 	if s.AllowLocal {
 		return nil
 	}

@@ -10,6 +10,7 @@ services:
       CLM_ADMIN_PASSWORD: ${CLM_ADMIN_PASSWORD:-}
       CLM_CHECK_INTERVAL: ${CLM_CHECK_INTERVAL:-6h}
       CLM_DNS_SERVER: ${CLM_DNS_SERVER:-}
+      CLM_PUBLIC_URL: ${CLM_PUBLIC_URL:-}
       CLM_MASTER_KEY_FILE: /data/master.key
     volumes: ["data:/data"]
     depends_on:

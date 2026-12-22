@@ -25,17 +25,17 @@ import (
 const retrySync = 10 * time.Minute
 
 func (w *Worker) syncIntegration(ctx context.Context, j job) error {
-	skipped, gaps, syncErr := w.sync(ctx, *j.IntegrationID)
+	skipped, gaps, every, syncErr := w.sync(ctx, *j.IntegrationID)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	// A failed sync is a finding to show, not a job to repeat straight away:
 	// a rejected key will not fix itself.
-	status, problem, next := "succeeded", "", w.Sync
+	status, problem, next := "succeeded", "", every
 	switch {
 	case syncErr != nil:
 		slog.Warn("sync failed", "integration", *j.IntegrationID, "error", syncErr)
-		status, problem, next = "failed", syncErr.Error(), min(w.Sync, retrySync)
+		status, problem, next = "failed", syncErr.Error(), min(every, retrySync)
 	case len(gaps) > 0:
 		// The rest is up to date, and trying again sooner would not help.
 		slog.Warn("sync has gaps", "integration", *j.IntegrationID, "error", gaps)
@@ -62,10 +62,13 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 	})
 }
 
-func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []string, err error) {
-	connection, err := w.connect(ctx, id)
+func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []string, every time.Duration, err error) {
+	connection, every, err := w.connect(ctx, id)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, w.Sync, err
+	}
+	if to, ok := connection.(integrations.Notifier); ok {
+		return 0, nil, every, w.notify(ctx, id, to)
 	}
 	// One part failing should not hide what the others can still report.
 	var errs []error
@@ -98,32 +101,37 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []st
 	if lister, ok := connection.(integrations.ZoneLister); ok {
 		failed("DNS zones", w.syncZones(ctx, id, lister))
 	}
-	return skipped, gaps, errors.Join(errs...)
+	return skipped, gaps, every, errors.Join(errs...)
 }
 
-func (w *Worker) connect(ctx context.Context, id uuid.UUID) (any, error) {
+func (w *Worker) connect(ctx context.Context, id uuid.UUID) (connection any, every time.Duration, err error) {
 	var kindID string
 	var settings map[string]string
 	var sealed []byte
 	if err := w.Store.QueryRow(ctx, `SELECT kind, settings, secrets FROM integrations WHERE id = $1`, id).Scan(&kindID, &settings, &sealed); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	i := slices.IndexFunc(w.Kinds, func(k integrations.Kind) bool { return k.ID == kindID })
 	if i < 0 {
-		return nil, fmt.Errorf("this version does not support %q", kindID)
+		return nil, 0, fmt.Errorf("this version does not support %q", kindID)
 	}
 	if w.Secrets == nil {
-		return nil, errors.New("CLM_MASTER_KEY_FILE is not set, so stored credentials cannot be read")
+		return nil, 0, errors.New("CLM_MASTER_KEY_FILE is not set, so stored credentials cannot be read")
 	}
 	plain, err := w.Secrets.Open(sealed, id.String())
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	// Adds the secrets to the other settings.
 	if err := json.Unmarshal(plain, &settings); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return w.Kinds[i].Connect(settings)
+	every = w.Sync
+	if w.Kinds[i].Alerts {
+		every = min(w.Sync, alertEvery)
+	}
+	connection, err = w.Kinds[i].Connect(settings)
+	return connection, every, err
 }
 
 func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister integrations.CertificateLister) (int, error) {

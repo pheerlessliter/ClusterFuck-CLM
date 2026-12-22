@@ -18,7 +18,7 @@ import (
 func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsRequestObject) (ListIntegrationKindsResponseObject, error) {
 	out := ListIntegrationKinds200JSONResponse{}
 	for _, k := range s.Kinds {
-		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Fields: []IntegrationField{}}
+		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, Fields: []IntegrationField{}}
 		for _, f := range k.Fields {
 			kind.Fields = append(kind.Fields, IntegrationField{
 				Name: f.Name, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Options: list(f.Options),

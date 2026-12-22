@@ -41,7 +41,7 @@ type fixture struct {
 }
 
 // setup gives each test its own database on the server at TEST_DATABASE_URL.
-func setup(t *testing.T) *fixture {
+func setup(t *testing.T, more ...integrations.Kind) *fixture {
 	t.Helper()
 	base := os.Getenv("TEST_DATABASE_URL")
 	if base == "" {
@@ -81,7 +81,7 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f := &fixture{t: t, store: st, secrets: box, fake: &fakeCA{}}
-	f.kinds = []integrations.Kind{f.fake.kind()}
+	f.kinds = append(more, f.fake.kind())
 	handler, err := (&api.Server{Store: st, Version: "test", Kinds: f.kinds, Secrets: f.secrets}).Handler()
 	if err != nil {
 		t.Fatal(err)

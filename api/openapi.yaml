@@ -972,11 +972,12 @@ components:
         options: { type: array, items: { type: string }, description: "If not empty, the only values allowed" }
     IntegrationKind:
       type: object
-      required: [id, name, description, fields]
+      required: [id, name, description, alerts, fields]
       properties:
         id: { type: string }
         name: { type: string }
         description: { type: string }
+        alerts: { type: boolean, description: "True if it sends alerts, instead of bringing anything in" }
         fields: { type: array, items: { $ref: "#/components/schemas/IntegrationField" } }
     Integration:
       type: object

@@ -26,6 +26,8 @@ export function Integrations() {
   const list = useIntegrations();
   const [editing, setEditing] = useState<{ kind: Kind; integration: Integration | null } | null>(null);
 
+  const connect = (kind: Kind) => setEditing({ kind, integration: null });
+
   // What a sync found belongs on the other pages too.
   const syncing = list.data?.some((i) => i.syncing);
   useEffect(() => {
@@ -63,21 +65,31 @@ export function Integrations() {
           <div className="title">
             <h2>Connect a system</h2>
           </div>
-          <ul className="rows">
-            {kinds.data?.map((k) => (
-              <li key={k.id}>
-                <strong>{k.name}</strong>
-                <small>{k.description}</small>
-                <button type="button" onClick={() => setEditing({ kind: k, integration: null })}>
-                  Connect
-                </button>
-              </li>
-            ))}
-          </ul>
+          <KindList kinds={kinds.data?.filter((k) => !k.alerts)} onConnect={connect} />
+          <div className="title">
+            <h2>Send alerts</h2>
+          </div>
+          <KindList kinds={kinds.data?.filter((k) => k.alerts)} onConnect={connect} />
         </>
       )}
       {editing && <EditDialog {...editing} onClose={() => setEditing(null)} />}
     </main>
+  );
+}
+
+function KindList({ kinds, onConnect }: { kinds?: Kind[]; onConnect: (k: Kind) => void }) {
+  return (
+    <ul className="rows">
+      {kinds?.map((k) => (
+        <li key={k.id}>
+          <strong>{k.name}</strong>
+          <small>{k.description}</small>
+          <button type="button" onClick={() => onConnect(k)}>
+            Connect
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -101,15 +113,21 @@ function Row(props: { integration: Integration; kind?: Kind; canSync: boolean; o
         <span className={`status ${tone}`}>{label}</span>
       </small>
       <small>
-        {kind?.name ?? i.kind}, {i.certificateCount} certificate{i.certificateCount === 1 ? "" : "s"}, {i.domainCount}{" "}
-        domain{i.domainCount === 1 ? "" : "s"}.{" "}
-        {i.lastSuccessAt ? `Last complete sync ${fromNow(i.lastSuccessAt)}.` : "No complete sync yet."}
+        {kind?.alerts ? (
+          `${kind.name}. ${i.lastSuccessAt ? `Last looked for new alerts ${fromNow(i.lastSuccessAt)}.` : "Nothing sent yet."}`
+        ) : (
+          <>
+            {kind?.name ?? i.kind}, {i.certificateCount} certificate{i.certificateCount === 1 ? "" : "s"},{" "}
+            {i.domainCount} domain{i.domainCount === 1 ? "" : "s"}.{" "}
+            {i.lastSuccessAt ? `Last complete sync ${fromNow(i.lastSuccessAt)}.` : "No complete sync yet."}
+          </>
+        )}
       </small>
       <ErrorNote error={sync.error} />
       <span className="actions">
         {canSync && i.enabled && (
           <button type="button" disabled={i.syncing || sync.isPending} onClick={() => sync.mutate()}>
-            Sync now
+            {kind?.alerts ? "Check now" : "Sync now"}
           </button>
         )}
         {onEdit && (
@@ -191,10 +209,10 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
         {integration && (
           <label className="check">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-            Sync automatically
+            {kind.alerts ? "Send alerts" : "Sync automatically"}
           </label>
         )}
-        {confirming && <p>Its credentials and domain list will be deleted. Certificates it found stay.</p>}
+        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay."}</p>}
         <ErrorNote error={save.error ?? remove.error} />
         <span className="actions">
           <button className="primary" disabled={save.isPending}>
