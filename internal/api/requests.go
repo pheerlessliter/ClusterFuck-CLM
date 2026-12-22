@@ -42,7 +42,11 @@ const requestQuery = `
 	       m.key_type, r.private_key IS NOT NULL OR r.csr IS NULL AND NOT r.installs, r.created_at, r.finished_at, r.replaces_id, r.certificate_id,
 	       m.owner_team_id, t.name, r.requested_by, p.name || ': ' || d.name, r.replacement_id,
 	       f.name, r.installs, f.goes_live, r.decided_at IS NOT NULL OR EXISTS (SELECT 1 FROM replacements WHERE id = r.replacement_id AND decided_at IS NOT NULL),
-	       r.sent_at IS NOT NULL OR r.started_at IS NOT NULL OR r.change_id IS NOT NULL, r.accepted <> '', r.uploaded_at IS NOT NULL
+	       r.sent_at IS NOT NULL OR r.started_at IS NOT NULL OR r.change_id IS NOT NULL, r.accepted <> '', r.uploaded_at IS NOT NULL,
+	       (SELECT COALESCE(jsonb_agg(jsonb_build_object('name', v.target, 'value', v.value, 'system', v.system,
+	               'state', CASE WHEN v.seen_at IS NOT NULL THEN 'public' WHEN v.written_at IS NOT NULL THEN 'written' ELSE 'missing' END) ORDER BY v.target, v.value), '[]')
+	           FROM (SELECT d.*, w.name || COALESCE(': ' || NULLIF(d.place, ''), '') AS system FROM dns_records d LEFT JOIN integrations w ON w.id = d.integration_id
+	               WHERE d.request_id = r.id AND r.status = 'waiting') v)
 	FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id` + workflowOf + `
 		LEFT JOIN integrations i ON i.id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END LEFT JOIN teams t ON t.id = m.owner_team_id
 		LEFT JOIN deployments d ON d.id = r.deployment_id LEFT JOIN integrations p ON p.id = d.integration_id `
@@ -54,7 +58,7 @@ func requestScanner(id *identity) pgx.RowToFunc[CertificateRequest] {
 		var at progress
 		if err := row.Scan(&r.Id, &r.Names, &r.Renewal, &r.Status, &r.Detail, &r.Requester, &r.DecidedBy, &r.DecisionNote, &r.Integration, &r.Profile,
 			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy, &r.InstallsOn, &r.ReplacementId,
-			&r.Workflow, &at.Installs, &at.GoesLive, &at.Approved, &at.Begun, &at.Accepted, &at.Uploaded); err != nil {
+			&r.Workflow, &at.Installs, &at.GoesLive, &at.Approved, &at.Begun, &at.Accepted, &at.Uploaded, &r.DnsRecords); err != nil {
 			return r, err
 		}
 		at.Status, at.HasCertificate = string(r.Status), r.CertificateId != nil

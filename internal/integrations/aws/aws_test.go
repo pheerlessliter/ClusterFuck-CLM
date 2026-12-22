@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"maps"
@@ -40,6 +41,65 @@ type fakeAWS struct {
 	denied   map[string]bool // account, or "account region"
 	calls    map[string]int
 	answers  map[string]any // other operations
+
+	// The one TXT record of the zone in account 222222222222: its values, and
+	// what a listing shows after it.
+	txt     []string
+	routing string // XML for a routing policy
+	changes []string
+}
+
+type rrset struct {
+	Name, Type string
+	TTL        int
+	Values     []string `xml:"ResourceRecords>ResourceRecord>Value"`
+}
+
+// records is all or nothing, as in Route 53.
+func (f *fakeAWS) records(w http.ResponseWriter, r *http.Request) {
+	const name = "_acme-challenge.shop.example."
+	if r.Method == "GET" {
+		if q := r.URL.Query(); q.Get("name")+"." != name || q.Get("type") != "TXT" {
+			http.Error(w, "a listing of everything", 400)
+			return
+		}
+		set := "<ResourceRecordSet><Name>www.shop.example.</Name><Type>A</Type><TTL>5</TTL><ResourceRecords><ResourceRecord><Value>192.0.2.1</Value></ResourceRecord></ResourceRecords></ResourceRecordSet>"
+		if len(f.txt) > 0 {
+			set = "<ResourceRecordSet><Name>" + name + "</Name><Type>TXT</Type>" + f.routing + "<TTL>300</TTL><ResourceRecords>"
+			for _, v := range f.txt {
+				set += "<ResourceRecord><Value>" + v + "</Value></ResourceRecord>"
+			}
+			set += "</ResourceRecords></ResourceRecordSet>"
+		}
+		fmt.Fprint(w, "<ListResourceRecordSetsResponse><ResourceRecordSets>"+set+"</ResourceRecordSets><IsTruncated>false</IsTruncated><MaxItems>1</MaxItems></ListResourceRecordSetsResponse>")
+		return
+	}
+	var in struct {
+		Changes []struct {
+			Action string
+			Set    rrset `xml:"ResourceRecordSet"`
+		} `xml:"ChangeBatch>Changes>Change"`
+	}
+	if err := xml.NewDecoder(r.Body).Decode(&in); err != nil {
+		http.Error(w, err.Error(), 400)
+		return
+	}
+	now := f.txt
+	for _, c := range in.Changes {
+		f.changes = append(f.changes, fmt.Sprint(c.Action, " ", c.Set.TTL, " ", strings.Join(c.Set.Values, " ")))
+		switch {
+		case c.Action == "DELETE" && slices.Equal(c.Set.Values, now):
+			now = nil
+		case c.Action == "CREATE" && now == nil:
+			now = c.Set.Values
+		default:
+			w.WriteHeader(400)
+			fmt.Fprint(w, `<ErrorResponse><Error><Code>InvalidChangeBatch</Code><Message>It has changed.</Message></Error></ErrorResponse>`)
+			return
+		}
+	}
+	f.txt = now
+	fmt.Fprint(w, "<ChangeResourceRecordSetsResponse><ChangeInfo><Id>/change/C1</Id><Status>PENDING</Status><SubmittedAt>2026-01-01T00:00:00Z</SubmittedAt></ChangeInfo></ChangeResourceRecordSetsResponse>")
 }
 
 func newFake(t *testing.T) *fakeAWS {
@@ -72,6 +132,8 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return "<HostedZone><Id>/hostedzone/" + id + "</Id><Name>Shop.example.</Name><CallerReference>x</CallerReference><Config><PrivateZone>" + private + "</PrivateZone></Config></HostedZone>"
 		}
 		switch {
+		case strings.HasPrefix(path, "/Z222222222222/rrset"):
+			f.records(w, r)
 		case f.denied[account+" dns"]:
 			w.WriteHeader(403)
 			fmt.Fprint(w, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>No.</Message></Error></ErrorResponse>`)
@@ -336,6 +398,51 @@ func TestZones(t *testing.T) {
 	}
 	if got, err := zones(map[string]string{"dns": "Leave out"}); err != nil || len(got) != 0 {
 		t.Errorf("got %+v: %v", got, err)
+	}
+}
+
+func TestRecords(t *testing.T) {
+	f := newFake(t)
+	s := settings(map[string]string{"accounts": "222222222222", "role": "clm-read", "external_id": "shared", "dns": readZones, "dns_writing": "on"})
+	c, err := Kind.Connect(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := c.(integrations.RecordWriter)
+	z := integrations.Zone{ExternalID: "arn:aws:route53::222222222222:hostedzone/Z222222222222", Name: "shop.example"}
+	for i, step := range []struct {
+		do    func(context.Context, integrations.Zone, string, string) error
+		value string
+		want  string
+		calls string
+	}{
+		{w.AddTXT, "one", `"one"`, `CREATE 60 "one"`},
+		{w.AddTXT, "one", `"one"`, ``},
+		{w.AddTXT, "two", `"one" "two"`, `DELETE 300 "one", CREATE 300 "one" "two"`},
+		{w.RemoveTXT, "one", `"two"`, `DELETE 300 "one" "two", CREATE 300 "two"`},
+		{w.RemoveTXT, "one", `"two"`, ``},
+		{w.RemoveTXT, "two", ``, `DELETE 300 "two"`},
+		{w.RemoveTXT, "two", ``, ``},
+	} {
+		f.changes = nil
+		err := step.do(t.Context(), z, "_acme-challenge.shop.example", step.value)
+		if err != nil || strings.Join(f.txt, " ") != step.want || strings.Join(f.changes, ", ") != step.calls {
+			t.Errorf("step %d: got %v after %q: %v", i, f.txt, f.changes, err)
+		}
+	}
+	f.txt, f.routing = []string{`"theirs"`}, "<SetIdentifier>eu</SetIdentifier><Weight>1</Weight>"
+	if err := w.AddTXT(t.Context(), z, "_acme-challenge.shop.example", "one"); err == nil || len(f.txt) != 1 {
+		t.Errorf("changed a record with a routing policy: %v", err)
+	}
+
+	delete(s, "dns_writing")
+	if c, err := Kind.Connect(s); err != nil {
+		t.Error(err)
+	} else if _, ok := c.(integrations.RecordWriter); ok {
+		t.Error("it can write although nobody turned that on")
+	}
+	if _, err := Kind.Connect(settings(map[string]string{"dns": "Leave out", "dns_writing": "on"})); err == nil {
+		t.Error("it cannot write to zones that it does not read")
 	}
 }
 

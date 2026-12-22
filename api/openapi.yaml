@@ -1518,7 +1518,7 @@ components:
             certificates: { type: integer, description: How many certificates it was chosen for }
     CertificateRequest:
       type: object
-      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, installsOn, replacementId, workflow, steps, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason]
+      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, installsOn, replacementId, workflow, steps, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason, dnsRecords]
       properties:
         id: { type: string, format: uuid }
         names: { type: array, items: { type: string } }
@@ -1560,6 +1560,22 @@ components:
         canApprove: { type: boolean, description: Whether you may approve it now }
         canWithdraw: { type: boolean, description: Whether you made it and it still waits for approval }
         needsReason: { type: boolean, description: "True if approving it would skip the second person, so it needs a reason" }
+        dnsRecords:
+          type: array
+          description: What the CA wants to see in the public DNS first. Empty unless the status is `waiting`
+          items: { $ref: "#/components/schemas/ValidationRecord" }
+    ValidationRecord:
+      type: object
+      description: A TXT record that proves to the CA that a domain is yours. Keep the other values of the record
+      required: [name, value, system, state]
+      properties:
+        name: { type: string, example: _acme-challenge.www.example.com }
+        value: { type: string }
+        system: { type: string, nullable: true, example: "NS1", description: "The integration that writes it and removes it again. Null if you have to add it yourself" }
+        state:
+          type: string
+          enum: [missing, written, public]
+          description: "`written` means that this server added it, but the world cannot see it yet"
     CertificateRequestPage:
       type: object
       required: [items, total]

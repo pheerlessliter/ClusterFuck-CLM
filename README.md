@@ -4,9 +4,10 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus HydrantID, Akamai, Cloudflare, Netlify and
-AWS integrations. It can request and renew HydrantID certificates, and install
-the renewed ones on Akamai. Everything else is read-only.
+teams, roles and an audit log, plus HydrantID, Let's Encrypt, Akamai, Cloudflare,
+Netlify, AWS and NS1 integrations. It can request and renew certificates from
+HydrantID and Let's Encrypt, and install the renewed ones on Akamai. Everything
+else is read-only.
 
 ## Try it
 
@@ -39,6 +40,7 @@ first start.
 | System | What it brings in |
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
+| Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
@@ -79,7 +81,10 @@ The role, or the user for a single account, needs only `acm:ListCertificates`,
 `sts:AssumeRole` on the roles. For the ACM inventory they need
 `acm:GetInventoryConfiguration`, `acm:SearchInventory`,
 `acm:ListInventoryRelatedResources` and `acm:ListInventoryUsages` instead. None
-of these can change anything or read a private key.
+of these can change anything or read a private key. Writing validation records also
+needs `route53:ListResourceRecordSets` and `route53:ChangeResourceRecordSets`. A
+condition on `route53:ChangeResourceRecordSetsNormalizedRecordNames` can limit those
+to names that start with `_acme-challenge.`.
 
 Leave the access key blank to use the IAM role that the server runs with. If some
 accounts cannot be read, the integration says which and why, and keeps what it
@@ -93,7 +98,8 @@ gives internal answers, set `CLM_DNS_SERVER`. Connecting AWS or NS1 adds the acc
 that hosts the zone. When several have a zone of the same name, it shows the one
 whose nameservers are really in use.
 
-For NS1, create an API key that can only view zones.
+For NS1, create an API key that can only view zones, unless you want it to write
+validation records too.
 
 For Akamai, create an API client with access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
@@ -110,8 +116,11 @@ tokens, so use a user with as little access as possible.
 ## Requests and renewals
 
 Off until an admin sets **Request and renew certificates** to `on` for an
-integration with a CA. HydrantID is the only such CA for now, and its API key must
-then belong to a user who may request certificates.
+integration with a CA. For HydrantID, the API key must then belong to a user who
+may request certificates. Let's Encrypt and other CAs with ACME need no key, unless
+the CA gave you an external account key. Try Let's Encrypt with its staging CA first:
+browsers do not trust its certificates, and mistakes there do not count against the
+limits of the real one.
 
 | What you do | Who has to approve |
 | --- | --- |
@@ -133,6 +142,18 @@ old one keeps raising alerts while it is served.
 If the connection breaks while a CA is answering, the request is marked as failed
 and never repeated by itself that day, because the CA may have issued the certificate.
 If it did, the next sync finds it and completes the request.
+
+### Proving that a domain is yours
+
+Let's Encrypt and other CAs with ACME want to see a TXT record in the public DNS
+before they issue. If the zone is in a connected Route 53 or NS1 account, and an
+admin has set **Write validation records** to `on` there, all of it happens by
+itself: the record is written, checked in the public DNS and removed afterwards.
+Other values of the same record stay. Each change goes in the activity log.
+
+For any other zone, the request shows the record to add, and carries on once it is
+public. If `_acme-challenge` is an alias (a CNAME) for a name in another zone, the
+record goes there. The CA cannot do this for IP addresses.
 
 ### Workflows
 

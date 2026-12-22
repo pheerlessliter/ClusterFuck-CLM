@@ -1,5 +1,5 @@
-// Package ns1 reads which DNS zones an IBM NS1 Connect account hosts. It only
-// reads. The format follows https://github.com/ns1/ns1-go
+// Package ns1 reads which DNS zones an IBM NS1 Connect account hosts, and can
+// write validation records in them. The format follows https://github.com/ns1/ns1-go
 package ns1
 
 import (
@@ -16,11 +16,18 @@ import (
 var Kind = integrations.Kind{
 	ID:          "ns1",
 	Name:        "IBM NS1 Connect",
-	Description: "Reads which DNS zones the account hosts, so that each domain shows where its records live. It changes nothing in NS1.",
+	Description: "Reads which DNS zones the account hosts, so that each domain shows where its records live. It can prove to a CA that a domain is yours, once you turn that on.",
 	Fields: []integrations.Field{
-		{Name: "api_key", Label: "API key", Secret: true, Help: "It only needs permission to view zones."},
+		{Name: "api_key", Label: "API key", Secret: true, Help: "It only needs permission to view zones, and to manage them if it may write validation records."},
+		integrations.WritingField,
 	},
-	Connect: func(s map[string]string) (any, error) { return New("https://api.nsone.net/v1", s["api_key"]), nil },
+	Connect: func(s map[string]string) (any, error) {
+		c := New("https://api.nsone.net/v1", s["api_key"])
+		if s[integrations.WritingSetting] == integrations.WritingOn {
+			return Writer{c}, nil
+		}
+		return c, nil
+	},
 }
 
 type Client struct{ rest *rest.Client }

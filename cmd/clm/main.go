@@ -21,7 +21,9 @@ import (
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/auth"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/dnshost"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/acme"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/akamai"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/aws"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/cloudflare"
@@ -95,14 +97,15 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind, aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, ns1.Kind}
+	kinds := []integrations.Kind{hydrantid.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, ns1.Kind}
 	kinds = append(kinds, webhook.Kinds(scanner.Control, scanner.AllowLocal)...)
 
-	resolver := net.DefaultResolver
+	resolver, dnsServers := net.DefaultResolver, dnshost.SystemServers()
 	if server := os.Getenv("CLM_DNS_SERVER"); server != "" {
 		if _, _, err := net.SplitHostPort(server); err != nil {
 			return errors.New("CLM_DNS_SERVER must be an address and port, such as 192.0.2.53:53")
 		}
+		dnsServers = []string{server}
 		resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return new(net.Dialer).DialContext(ctx, network, server)
 		}}
@@ -149,7 +152,7 @@ func run() error {
 	var background sync.WaitGroup
 	background.Go(func() {
 		(&worker.Worker{
-			Store: st, Scanner: scanner, Kinds: kinds, Secrets: box, Resolver: resolver, PublicURL: os.Getenv("CLM_PUBLIC_URL"),
+			Store: st, Scanner: scanner, Kinds: kinds, Secrets: box, Resolver: dnshost.Network{Resolver: resolver, Servers: dnsServers, Control: scanner.Control}, PublicURL: os.Getenv("CLM_PUBLIC_URL"),
 			Interval: interval, Sync: syncEvery, Parallel: 8, Poll: 2 * time.Second,
 		}).Run(ctx)
 	})

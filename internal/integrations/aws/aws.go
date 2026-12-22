@@ -1,5 +1,6 @@
 // Package aws reads AWS Certificate Manager (ACM), for one account, for a list
-// of accounts, or for a whole organization. It only reads.
+// of accounts, or for a whole organization. It only reads, except that it can
+// write validation records in Route 53.
 // API reference: https://docs.aws.amazon.com/acm/latest/APIReference/
 package aws
 
@@ -43,18 +44,28 @@ const (
 var Kind = integrations.Kind{
 	ID:          "aws",
 	Name:        "AWS Certificate Manager",
-	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS.",
+	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS, except validation records in Route 53 once you turn that on.",
 	Fields: []integrations.Field{
 		{Name: "scope", Label: "What to read", Options: []string{listed, organization, inventory}, Help: "The ACM inventory needs a paid ACM plan (Essentials or Pro) and no role in each account, but does not share the certificates themselves."},
 		{Name: "regions", Label: "Regions", Help: "Separated by commas, such as us-east-1, eu-west-1. CloudFront uses us-east-1. For the ACM inventory, enter only its home Region."},
 		{Name: "dns", Label: "DNS zones", Options: []string{readZones, "Leave out"}, Help: "Shows which account holds the DNS records of each domain. The ACM inventory does not include this."},
+		integrations.WritingField,
 		{Name: "accounts", Label: "Account IDs", Optional: true, Help: "Separated by commas. Leave blank for the account that the credentials belong to, or for the whole organization."},
 		{Name: "role", Label: "Role name", Optional: true, Help: "The role to use in every other account, such as clm-read. It must exist in each one and trust the credentials below."},
 		{Name: "external_id", Label: "External ID", Optional: true, Help: "Only if the role asks for one."},
 		{Name: "access_key_id", Label: "Access key ID", Optional: true, Help: "Leave both key fields blank to use the IAM role that this server runs with, which is safer."},
 		{Name: "secret_access_key", Label: "Secret access key", Optional: true, Secret: true},
 	},
-	Connect: func(s map[string]string) (any, error) { return New(s) },
+	Connect: func(s map[string]string) (any, error) {
+		c, err := New(s)
+		if err != nil || s[integrations.WritingSetting] != integrations.WritingOn {
+			return c, err
+		}
+		if !c.zones || c.scope == inventory {
+			return nil, errors.New("to write validation records, let it read the DNS zones too. The ACM inventory cannot do that")
+		}
+		return Writer{c}, nil
+	},
 }
 
 const (
@@ -186,17 +197,41 @@ func (a account) String() string {
 	return a.name + " (" + a.id + ")"
 }
 
+// self is who the credentials belong to.
+func self(ctx context.Context, cfg sdk.Config) (arn.ARN, error) {
+	who, err := sts.NewFromConfig(cfg).GetCallerIdentity(ctx, nil)
+	if err != nil {
+		return arn.ARN{}, err
+	}
+	return arn.Parse(sdk.ToString(who.Arn))
+}
+
+// inAccount switches to the role in another account, if it is another one.
+func (c *Client) inAccount(ctx context.Context, cfg sdk.Config, own arn.ARN, id string) (sdk.Config, error) {
+	if id == own.AccountID {
+		return cfg, nil
+	}
+	if c.role == "" {
+		return cfg, errors.New("enter a role name to read other accounts")
+	}
+	cfg = cfg.Copy()
+	role := fmt.Sprintf("arn:%s:iam::%s:role/%s", own.Partition, id, c.role)
+	cfg.Credentials = sdk.NewCredentialsCache(stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), role, func(o *stscreds.AssumeRoleOptions) {
+		o.RoleSessionName = "clusterfuck-clm"
+		if c.externalID != "" {
+			o.ExternalID = &c.externalID
+		}
+	}))
+	_, err := cfg.Credentials.Retrieve(ctx)
+	return cfg, err
+}
+
 // everyAccount calls read for each account and Region, several at once. If some
 // cannot be read, it carries on with the rest and returns an Incomplete.
 func (c *Client) everyAccount(ctx context.Context, cfg sdk.Config, regions []string, read func(context.Context, sdk.Config, account, string) error) error {
-	stsClient := sts.NewFromConfig(cfg)
-	self, err := stsClient.GetCallerIdentity(ctx, nil)
+	own, err := self(ctx, cfg)
 	if err != nil {
 		return plain(err)
-	}
-	own, err := arn.Parse(sdk.ToString(self.Arn))
-	if err != nil {
-		return err
 	}
 	var accounts []account
 	for _, id := range c.accounts {
@@ -216,23 +251,7 @@ func (c *Client) everyAccount(ctx context.Context, cfg sdk.Config, regions []str
 	group.SetLimit(parallel)
 	for _, a := range accounts {
 		group.Go(func() error {
-			cfg := cfg.Copy()
-			var denied error
-			if a.id != own.AccountID {
-				if c.role == "" {
-					denied = errors.New("enter a role name to read other accounts")
-				}
-				role := fmt.Sprintf("arn:%s:iam::%s:role/%s", own.Partition, a.id, c.role)
-				cfg.Credentials = sdk.NewCredentialsCache(stscreds.NewAssumeRoleProvider(stsClient, role, func(o *stscreds.AssumeRoleOptions) {
-					o.RoleSessionName = "clusterfuck-clm"
-					if c.externalID != "" {
-						o.ExternalID = &c.externalID
-					}
-				}))
-				if denied == nil {
-					_, denied = cfg.Credentials.Retrieve(ctx)
-				}
-			}
+			cfg, denied := c.inAccount(ctx, cfg, own, a.id)
 			for _, region := range regions {
 				err := denied
 				if err == nil {

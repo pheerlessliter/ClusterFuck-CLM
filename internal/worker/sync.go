@@ -102,6 +102,9 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []st
 	if lister, ok := connection.(integrations.ZoneLister); ok {
 		failed("DNS zones", w.syncZones(ctx, id, lister))
 	}
+	if c, ok := connection.(integrations.Checker); ok {
+		failed("connection", c.Check(ctx))
+	}
 	return skipped, gaps, every, errors.Join(errs...)
 }
 
@@ -144,6 +147,9 @@ func Connect(ctx context.Context, q store.Querier, kinds []integrations.Kind, bo
 
 // ErrNotInstalling means that an admin has not let certificates be installed.
 var ErrNotInstalling = errors.New("installing certificates is turned off for this integration")
+
+// ErrNotWriting means that an admin has not let DNS records be written.
+var ErrNotWriting = errors.New("writing validation records is turned off for this integration")
 
 // ErrNotIssuing means that an admin has not let people request certificates.
 var ErrNotIssuing = errors.New("requesting certificates is turned off for this integration")

@@ -108,6 +108,9 @@ td:first-child a { font-weight: 600; }
 .columns section > * + h2 { margin-top: 36px; }
 .requests { margin-bottom: 28px; }
 .requests h2 { margin-bottom: 10px; }
+.records { grid-column: 1 / -1; }
+.records dl { gap: 2px 16px; margin: 8px 0; font-size: 14px; }
+.records button { padding: 0; margin-left: 8px; }
 dl { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px 16px; margin: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }

@@ -135,7 +135,7 @@ func (w *Worker) send(ctx context.Context, j job, r request) error {
 		if r.Replaces == nil {
 			return w.fail(ctx, j, r, "The CA's record of the current certificate is not known, so there is nothing to renew")
 		}
-		order.Replaces, order.Profile, order.Fields = *r.Replaces, "", nil
+		order.Replaces = *r.Replaces
 	}
 	ca, err := w.issuer(ctx, r.Integration)
 	if err != nil {
@@ -185,6 +185,14 @@ func (w *Worker) collect(ctx context.Context, j job, r request) error {
 	var p integrations.Progress
 	if err == nil {
 		p, err = ca.Progress(ctx, *r.ExternalID)
+	}
+	if proofs, ok := ca.(integrations.Validator); ok && err == nil {
+		switch {
+		case p.State == integrations.ProgressProven:
+			p, err = proofs.Complete(ctx, *r.ExternalID, *r.CSR)
+		case len(p.Records) > 0:
+			p.Detail, err = w.prove(ctx, r, proofs, p.Records)
+		}
 	}
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
