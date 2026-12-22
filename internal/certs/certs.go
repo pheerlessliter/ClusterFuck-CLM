@@ -1,0 +1,152 @@
+// Package certs turns X.509 certificates into inventory records.
+package certs
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+type Certificate struct {
+	SHA256             string
+	Name               string
+	DNSNames           []string
+	NameKey            string
+	Subject            string
+	Issuer             string
+	Serial             string
+	NotBefore          time.Time
+	NotAfter           time.Time
+	KeyType            string
+	SignatureAlgorithm string
+	PEM                string
+}
+
+// ErrPrivateKey is returned when the input contains a private key.
+var ErrPrivateKey = errors.New("this contains a private key; remove it and import only the certificates")
+
+// ParsePEM reads every certificate in the input, dropping repeats. It fails as
+// a whole if any part is unusable, so an import is never half done.
+func ParsePEM(data []byte) ([]*Certificate, error) {
+	// Checked on the raw text too, so a damaged key block is still caught.
+	if bytes.Contains(data, []byte("PRIVATE KEY")) {
+		return nil, ErrPrivateKey
+	}
+	var out []*Certificate
+	seen := map[string]bool{}
+	for n := 1; ; n++ {
+		var block *pem.Block
+		block, data = pem.Decode(data)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			return nil, fmt.Errorf("block %d is a %q, not a certificate", n, block.Type)
+		}
+		parsed, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("certificate %d could not be read: %w", n, err)
+		}
+		if c := FromX509(parsed); !seen[c.SHA256] {
+			seen[c.SHA256] = true
+			out = append(out, c)
+		}
+	}
+	if bytes.Contains(data, []byte("-----BEGIN")) {
+		return nil, errors.New("the input ends with a damaged or incomplete PEM block")
+	}
+	if len(out) == 0 {
+		return nil, errors.New("no PEM certificates found")
+	}
+	return out, nil
+}
+
+func FromX509(c *x509.Certificate) *Certificate {
+	sum := sha256.Sum256(c.Raw)
+	out := &Certificate{
+		SHA256:             hex.EncodeToString(sum[:]),
+		DNSNames:           []string{},
+		Subject:            clean(c.Subject.String()),
+		Issuer:             issuer(c),
+		Serial:             fmt.Sprintf("%x", c.SerialNumber),
+		NotBefore:          c.NotBefore,
+		NotAfter:           c.NotAfter,
+		KeyType:            keyType(c),
+		SignatureAlgorithm: c.SignatureAlgorithm.String(),
+		PEM:                string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})),
+	}
+	for _, n := range c.DNSNames {
+		out.DNSNames = append(out.DNSNames, strings.ToLower(clean(n)))
+	}
+	for _, ip := range c.IPAddresses {
+		out.DNSNames = append(out.DNSNames, ip.String())
+	}
+	slices.Sort(out.DNSNames)
+	out.DNSNames = slices.Compact(out.DNSNames)
+
+	switch {
+	case c.Subject.CommonName != "":
+		out.Name = clean(c.Subject.CommonName)
+	case len(out.DNSNames) > 0:
+		out.Name = out.DNSNames[0]
+	case out.Subject != "":
+		out.Name = out.Subject
+	default:
+		out.Name = "Serial " + out.Serial
+	}
+
+	// RSA and ECDSA certificates for one hostname are deployed side by side,
+	// so one is not a replacement for the other. A certificate with no names
+	// has nothing to match on and is never treated as replaced.
+	if len(out.DNSNames) > 0 {
+		family, _, _ := strings.Cut(out.KeyType, " ")
+		out.NameKey = family + "|" + strings.Join(out.DNSNames, ",")
+	} else {
+		out.NameKey = out.SHA256
+	}
+	return out
+}
+
+func issuer(c *x509.Certificate) string {
+	cn := clean(c.Issuer.CommonName)
+	org := ""
+	if len(c.Issuer.Organization) > 0 {
+		org = clean(c.Issuer.Organization[0])
+	}
+	switch {
+	case cn == "" && org == "":
+		return clean(c.Issuer.String())
+	case cn == "":
+		return org
+	case org == "" || strings.Contains(cn, org):
+		return cn
+	}
+	return org + " " + cn
+}
+
+func keyType(c *x509.Certificate) string {
+	switch k := c.PublicKey.(type) {
+	case *rsa.PublicKey:
+		return fmt.Sprintf("RSA %d", k.N.BitLen())
+	case *ecdsa.PublicKey:
+		return "ECDSA " + k.Curve.Params().Name
+	case ed25519.PublicKey:
+		return "Ed25519"
+	}
+	return c.PublicKeyAlgorithm.String()
+}
+
+// clean drops bytes PostgreSQL cannot store. Scanned servers can present anything.
+func clean(s string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(s, "\uFFFD"), "\x00", "")
+}

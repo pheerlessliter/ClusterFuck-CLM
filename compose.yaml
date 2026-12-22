@@ -1,0 +1,27 @@
+# For trying things out on one machine. Nothing here is reachable from other
+# computers, and the database is reachable only by the application.
+services:
+  clm:
+    build: .
+    ports: ["127.0.0.1:8080:8080"]
+    environment:
+      DATABASE_URL: postgres://clm:clm@db:5432/clm
+      # Left empty, a password is generated and printed in the log on first start.
+      CLM_ADMIN_PASSWORD: ${CLM_ADMIN_PASSWORD:-}
+      CLM_CHECK_INTERVAL: ${CLM_CHECK_INTERVAL:-6h}
+    depends_on:
+      db: { condition: service_healthy }
+    restart: unless-stopped
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: clm
+      POSTGRES_PASSWORD: clm
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clm"]
+      interval: 3s
+      retries: 20
+    restart: unless-stopped
+volumes:
+  db:

@@ -1,0 +1,84 @@
+# ClusterFuck CLM
+
+Open source certificate lifecycle management: one place to see every
+certificate, where it is really being served, who owns it and when it ends.
+
+**Status: early.** The foundation works: inventory, import, hostname checks,
+teams, roles and an audit log. It does not connect to CAs or CDNs yet, and it
+does not issue or renew anything.
+
+## Try it
+
+You need Docker.
+
+```sh
+docker compose up --build --detach
+docker compose logs clm   # shows the generated admin password on first start
+```
+
+Open <http://localhost:8080> and sign in as `admin`. Add some hostnames, or
+import PEM files you already have. To choose the first password yourself, put
+`CLM_ADMIN_PASSWORD=...` (12 characters or more) in a `.env` file before the
+first start.
+
+## How it thinks
+
+- **One certificate is one record**, identified by its SHA-256 fingerprint. A
+  scan and an import that find the same certificate add to that record.
+- **Hostname checks look at what is served.** Each connects like a browser,
+  then asks for ECDSA and RSA certificates separately, and reports anything a
+  browser would object to. A failed connection never marks a certificate as gone.
+- **A replaced certificate that is still being served stays visible**, so a
+  renewal that was never deployed cannot hide.
+- **Private keys are not stored.** An import that contains one is refused.
+
+## Roles
+
+| Role | Can do |
+| --- | --- |
+| Viewer | See everything except users and the activity log |
+| Member | Also import, add hostnames, and hand over certificates their teams own |
+| Operator | Also set the owner of any certificate and read the activity log |
+| Admin | Also manage users and teams |
+
+Finding or importing a certificate does not make you its owner. An operator
+assigns the first owner, because owners will be able to change certificates
+once renewals arrive.
+
+## API
+
+The web UI only uses the public API, so anything it does can be scripted. The
+contract is [`api/openapi.yaml`](api/openapi.yaml), also served at
+`/api/v1/openapi.yaml`. Create a token on your account page, then:
+
+```sh
+curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certificates?status=expiring"
+```
+
+## Settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `DATABASE_URL` | required | PostgreSQL 15 or newer |
+| `PORT` | `8080` | Port to listen on |
+| `CLM_PUBLIC_URL` | | The address people use. Set it to an `https://` address in production, which also restricts session cookies to HTTPS |
+| `CLM_ADMIN_PASSWORD` | generated | Password for the first `admin` user. Ignored after that |
+| `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
+| `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |
+| `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks of loopback and link-local addresses |
+
+The server speaks plain HTTP. Put it behind a load balancer or reverse proxy
+that handles HTTPS.
+
+## Development
+
+You need Go 1.27, Node 22 and a PostgreSQL server.
+
+```sh
+make            # generate code, build the UI, build bin/clm
+make test       # needs TEST_DATABASE_URL
+cd web && npm run dev   # UI with live reload, against a server on :8080
+```
+
+To change the API, edit `api/openapi.yaml` and run `make generate`. Every
+operation must say who may call it with `x-min-role`, or the server will not start.

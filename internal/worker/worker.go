@@ -1,0 +1,200 @@
+// Package worker runs background jobs from a queue kept in PostgreSQL.
+package worker
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math/rand/v2"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
+)
+
+const (
+	KindCheckLocation = "check_location"
+
+	maxAttempts = 5
+	// lockFor must outlast the longest check.
+	lockFor = 5 * time.Minute
+)
+
+type Worker struct {
+	Store    *store.Store
+	Scanner  *scan.Scanner
+	Interval time.Duration // between checks of one location
+	Parallel int
+	Poll     time.Duration
+}
+
+// Run works until ctx ends, then waits for running jobs to stop.
+func (w *Worker) Run(ctx context.Context) {
+	var wg sync.WaitGroup
+	wg.Go(func() { w.every(ctx, w.Poll, w.schedule) })
+	wg.Go(func() { w.every(ctx, time.Hour, w.cleanUp) })
+	for range w.Parallel {
+		wg.Go(func() {
+			w.every(ctx, w.Poll, func(ctx context.Context) error {
+				for {
+					if found, err := w.runNext(ctx); err != nil || !found {
+						return err
+					}
+				}
+			})
+		})
+	}
+	wg.Wait()
+}
+
+func (w *Worker) every(ctx context.Context, d time.Duration, f func(context.Context) error) {
+	for {
+		if err := f(ctx); err != nil && ctx.Err() == nil {
+			slog.Error("background work failed", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(d):
+		}
+	}
+}
+
+func (w *Worker) schedule(ctx context.Context) error {
+	_, err := w.Store.Exec(ctx, `
+		INSERT INTO jobs (kind, location_id)
+		SELECT $1, id FROM locations WHERE next_check_at <= now()
+		ON CONFLICT DO NOTHING`, KindCheckLocation)
+	return err
+}
+
+func (w *Worker) cleanUp(ctx context.Context) error {
+	_, err := w.Store.Exec(ctx, `DELETE FROM jobs WHERE finished_at < now() - interval '7 days'`)
+	if err != nil {
+		return err
+	}
+	_, err = w.Store.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`)
+	return err
+}
+
+type job struct {
+	ID         uuid.UUID
+	Kind       string
+	LocationID *uuid.UUID
+	Attempts   int
+}
+
+func (w *Worker) runNext(ctx context.Context) (bool, error) {
+	rows, err := w.Store.Query(ctx, `
+		UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_until = now() + $1::interval
+		WHERE id = (
+			SELECT id FROM jobs
+			WHERE status = 'queued' OR (status = 'running' AND locked_until < now())
+			ORDER BY created_at LIMIT 1
+			FOR UPDATE SKIP LOCKED
+		)
+		RETURNING id, kind, location_id, attempts`, lockFor)
+	if err != nil {
+		return false, err
+	}
+	j, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[job])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	jobErr := w.run(ctx, j)
+	if ctx.Err() != nil {
+		// Shutting down: hand the job back at once instead of waiting for
+		// its lock to expire.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		_, err := w.Store.Exec(release, `UPDATE jobs SET status = 'queued', attempts = attempts - 1
+			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts)
+		return false, err
+	}
+	if jobErr == nil {
+		return true, nil
+	}
+	slog.Error("job failed", "job", j.ID, "kind", j.Kind, "attempt", j.Attempts, "error", jobErr)
+	if j.Attempts < maxAttempts {
+		// Stays "running" until the shorter lock ends, then is picked up again.
+		_, err = w.Store.Exec(ctx, `UPDATE jobs SET error = $3, locked_until = now() + $4::interval
+			WHERE id = $1 AND status = 'running' AND attempts = $2`,
+			j.ID, j.Attempts, jobErr.Error(), time.Duration(j.Attempts)*30*time.Second)
+		return true, err
+	}
+	return true, pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE jobs SET status = 'failed', error = $3, finished_at = now()
+			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts, jobErr.Error()); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE locations SET next_check_at = now() + $2::interval WHERE id = $1`, j.LocationID, w.Interval)
+		return err
+	})
+}
+
+func (w *Worker) run(ctx context.Context, j job) error {
+	if j.Kind != KindCheckLocation || j.LocationID == nil {
+		return errors.New("unknown job kind " + j.Kind)
+	}
+	return w.checkLocation(ctx, j)
+}
+
+func (w *Worker) checkLocation(ctx context.Context, j job) error {
+	id := *j.LocationID
+	var host string
+	var port int
+	err := w.Store.QueryRow(ctx, `SELECT host, port FROM locations WHERE id = $1`, id).Scan(&host, &port)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // removed while waiting, along with this job
+	}
+	if err != nil {
+		return err
+	}
+
+	res := w.Scanner.Check(ctx, host, port)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+
+	return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
+		// Finish the job first. If another worker has taken it over, or the
+		// location is gone, this result is out of date and is dropped.
+		tag, err := tx.Exec(ctx, `UPDATE jobs SET status = 'succeeded', error = NULL, finished_at = now()
+			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts)
+		if err != nil || tag.RowsAffected() == 0 {
+			return err
+		}
+		var seen []uuid.UUID
+		for _, c := range res.Certificates {
+			certID, _, err := store.SaveCertificate(ctx, tx, certs.FromX509(c))
+			if err != nil {
+				return err
+			}
+			if err := store.SaveSighting(ctx, tx, certID, "scan", &id); err != nil {
+				return err
+			}
+			seen = append(seen, certID)
+		}
+		// A failed connection says nothing about what is installed there.
+		if res.Complete && len(seen) > 0 {
+			if _, err := tx.Exec(ctx, `UPDATE sightings SET current = false
+				WHERE location_id = $1 AND current AND NOT certificate_id = ANY($2)`, id, seen); err != nil {
+				return err
+			}
+		}
+		// A little jitter keeps a large import from being rechecked in one burst.
+		next := w.Interval + time.Duration(rand.Float64()*0.1*float64(w.Interval))
+		_, err = tx.Exec(ctx, `UPDATE locations SET last_checked_at = now(), problem = NULLIF($2, ''),
+			next_check_at = now() + $3::interval WHERE id = $1`, id, res.Problem, next)
+		return err
+	})
+}

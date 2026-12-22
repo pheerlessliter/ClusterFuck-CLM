@@ -1,0 +1,749 @@
+openapi: 3.0.3
+info:
+  title: ClusterFuck CLM API
+  version: 0.1.0
+  description: |
+    The one public API for ClusterFuck CLM. The web UI has no other way in.
+
+    Every operation declares `x-min-role`: the lowest role that may call it
+    (viewer < member < operator < admin). Ownership rules are applied on top.
+    `x-min-role: public` needs no sign-in.
+servers:
+  - url: /api/v1
+security:
+  - session: []
+  - token: []
+tags:
+  - name: Session
+  - name: Certificates
+  - name: Locations
+  - name: Access
+  - name: System
+paths:
+  /meta:
+    get:
+      operationId: getMeta
+      tags: [System]
+      summary: Application version
+      x-min-role: public
+      security: []
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Meta" }
+  /session:
+    post:
+      operationId: signIn
+      tags: [Session]
+      summary: Sign in with a local account
+      x-min-role: public
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string, minLength: 1, maxLength: 100 }
+                password: { type: string, minLength: 1, maxLength: 200 }
+      responses:
+        "200":
+          description: Signed in. The session is set as a cookie.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: signOut
+      tags: [Session]
+      summary: End the current session
+      x-min-role: viewer
+      responses:
+        "204":
+          description: Signed out
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        default: { $ref: "#/components/responses/Error" }
+  /me:
+    get:
+      operationId: getMe
+      tags: [Session]
+      summary: The signed-in user
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Me" }
+        default: { $ref: "#/components/responses/Error" }
+  /me/password:
+    put:
+      operationId: changePassword
+      tags: [Session]
+      summary: Change your own password
+      description: Ends all of your other sessions. Not available to API tokens.
+      x-min-role: viewer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string, minLength: 1, maxLength: 200 }
+                newPassword: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
+  /tokens:
+    get:
+      operationId: listTokens
+      tags: [Access]
+      summary: List your API tokens
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/ApiToken" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createToken
+      tags: [Access]
+      summary: Create an API token
+      description: |
+        The token acts as you, limited to `role`. Its secret is returned once.
+        Not available to API tokens.
+      x-min-role: viewer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, role, expiresInDays]
+              properties:
+                name: { $ref: "#/components/schemas/Name" }
+                role: { $ref: "#/components/schemas/Role" }
+                expiresInDays: { type: integer, minimum: 1, maximum: 366 }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewApiToken" }
+        default: { $ref: "#/components/responses/Error" }
+  /tokens/{id}:
+    delete:
+      operationId: deleteToken
+      tags: [Access]
+      summary: Revoke one of your API tokens
+      x-min-role: viewer
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Revoked }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates:
+    get:
+      operationId: listCertificates
+      tags: [Certificates]
+      summary: Search the certificate inventory
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          description: Matches names, issuer, serial number or fingerprint
+          schema: { type: string, maxLength: 200 }
+        - name: status
+          in: query
+          description: |
+            `replaced` means a newer certificate for the same names exists and this
+            one is not seen at any location. A certificate that is still being
+            served is never `replaced`, so a renewal that was not deployed stays
+            visible. `expiring` means the last third of its life, up to 30 days.
+          schema: { type: string, enum: [valid, expiring, expired, replaced] }
+        - name: ownerTeamId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: unowned
+          in: query
+          schema: { type: boolean }
+        - name: locationUnknown
+          in: query
+          description: Only certificates not currently seen at any location
+          schema: { type: boolean }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [notAfter, -notAfter, name, -firstSeen], default: notAfter }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificatePage" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/summary:
+    get:
+      operationId: getCertificateSummary
+      tags: [Certificates]
+      summary: Inventory counts
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateSummary" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/import:
+    post:
+      operationId: importCertificates
+      tags: [Certificates]
+      summary: Import certificates created elsewhere
+      description: |
+        Accepts one or more PEM certificates. Certificates already in the
+        inventory are recognised by fingerprint and not duplicated. Input that
+        contains a private key is refused, and nothing from it is stored.
+      x-min-role: member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [pem]
+              properties:
+                pem: { type: string, minLength: 1, maxLength: 5000000 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ImportResult" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/{id}:
+    get:
+      operationId: getCertificate
+      tags: [Certificates]
+      summary: One certificate and everywhere it has been seen
+      x-min-role: viewer
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateDetail" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/{id}/owner:
+    put:
+      operationId: setCertificateOwner
+      tags: [Certificates]
+      summary: Set or clear the owning team
+      description: |
+        Operators and admins can assign any certificate. A member can hand over
+        a certificate that one of their own teams owns.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [teamId]
+              properties:
+                teamId: { type: string, format: uuid, nullable: true }
+      responses:
+        "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
+  /locations:
+    get:
+      operationId: listLocations
+      tags: [Locations]
+      summary: List monitored hostnames
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: problem
+          in: query
+          description: Only locations whose last check found a problem
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LocationPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addLocations
+      tags: [Locations]
+      summary: Monitor hostnames
+      description: |
+        Each entry is `host` or `host:port` (port 443 when left out). New
+        entries are checked right away, then on a schedule. Existing entries
+        are left alone.
+      x-min-role: member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [endpoints]
+              properties:
+                endpoints:
+                  type: array
+                  minItems: 1
+                  maxItems: 1000
+                  items: { type: string, minLength: 1, maxLength: 300 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AddLocationsResult" }
+        default: { $ref: "#/components/responses/Error" }
+  /locations/{id}:
+    delete:
+      operationId: deleteLocation
+      tags: [Locations]
+      summary: Stop monitoring a hostname
+      description: |
+        Removes the location and its sightings. Certificates stay in the
+        inventory. Members can remove locations they added; operators and
+        admins can remove any.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /locations/{id}/check:
+    post:
+      operationId: checkLocation
+      tags: [Locations]
+      summary: Check a hostname now
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "202":
+          description: Queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+  /jobs/{id}:
+    get:
+      operationId: getJob
+      tags: [System]
+      summary: Progress of a background job
+      x-min-role: viewer
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Job" }
+        default: { $ref: "#/components/responses/Error" }
+  /teams:
+    get:
+      operationId: listTeams
+      tags: [Access]
+      summary: List teams and their members
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Team" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createTeam
+      tags: [Access]
+      summary: Create a team
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        default: { $ref: "#/components/responses/Error" }
+  /teams/{id}:
+    put:
+      operationId: updateTeam
+      tags: [Access]
+      summary: Rename a team and replace its member list
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TeamInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Team" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteTeam
+      tags: [Access]
+      summary: Delete a team
+      description: Refused while the team still owns certificates.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Deleted }
+        default: { $ref: "#/components/responses/Error" }
+  /users:
+    get:
+      operationId: listUsers
+      tags: [Access]
+      summary: List users
+      x-min-role: admin
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/User" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createUser
+      tags: [Access]
+      summary: Create a local user
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, displayName, role, password]
+              properties:
+                username: { type: string, pattern: "^[A-Za-z0-9._@-]{1,100}$" }
+                displayName: { $ref: "#/components/schemas/Name" }
+                role: { $ref: "#/components/schemas/Role" }
+                password: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        default: { $ref: "#/components/responses/Error" }
+  /users/{id}:
+    patch:
+      operationId: updateUser
+      tags: [Access]
+      summary: Change a user
+      description: |
+        Disabling a user or resetting their password ends their sessions.
+        The last active admin cannot be disabled or given a lower role.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                displayName: { $ref: "#/components/schemas/Name" }
+                role: { $ref: "#/components/schemas/Role" }
+                disabled: { type: boolean }
+                password: { $ref: "#/components/schemas/NewPassword" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        default: { $ref: "#/components/responses/Error" }
+  /audit:
+    get:
+      operationId: listAuditEvents
+      tags: [System]
+      summary: Audit log, newest first
+      x-min-role: operator
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuditPage" }
+        default: { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: clm_session }
+    token: { type: http, scheme: bearer }
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, maximum: 1000000, default: 0 }
+  responses:
+    Error:
+      description: Something went wrong
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+  schemas:
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string, example: not_found }
+        message: { type: string }
+    Name: { type: string, minLength: 1, maxLength: 100 }
+    NewPassword: { type: string, minLength: 12, maxLength: 200 }
+    Role: { type: string, enum: [viewer, member, operator, admin] }
+    Meta:
+      type: object
+      required: [version]
+      properties:
+        version: { type: string }
+    TeamRef:
+      type: object
+      required: [id, name]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+    Me:
+      type: object
+      required: [id, username, displayName, role, teams]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        teams:
+          type: array
+          items: { $ref: "#/components/schemas/TeamRef" }
+    User:
+      type: object
+      required: [id, username, displayName, role, disabled, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        username: { type: string }
+        displayName: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        disabled: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    TeamInput:
+      type: object
+      required: [name, memberIds]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        memberIds:
+          type: array
+          maxItems: 1000
+          items: { type: string, format: uuid }
+    TeamMember:
+      type: object
+      required: [id, displayName]
+      properties:
+        id: { type: string, format: uuid }
+        displayName: { type: string }
+    Team:
+      type: object
+      required: [id, name, members, certificateCount]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        certificateCount: { type: integer }
+        members:
+          type: array
+          items: { $ref: "#/components/schemas/TeamMember" }
+    ApiToken:
+      type: object
+      required: [id, name, role, createdAt, expiresAt, lastUsedAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        role: { $ref: "#/components/schemas/Role" }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time }
+        lastUsedAt: { type: string, format: date-time, nullable: true }
+    NewApiToken:
+      type: object
+      required: [token, secret]
+      properties:
+        token: { $ref: "#/components/schemas/ApiToken" }
+        secret: { type: string, description: Shown once. Send it as a bearer token. }
+    CertificateStatus:
+      type: string
+      enum: [valid, expiring, expired, replaced]
+    Certificate:
+      type: object
+      required:
+        [id, sha256, name, dnsNames, issuer, serial, notBefore, notAfter, keyType, status, owner, locationCount, firstSeen]
+      properties:
+        id: { type: string, format: uuid }
+        sha256: { type: string, description: Fingerprint of the DER certificate in lowercase hex }
+        name: { type: string, description: "Common name, or the first DNS name" }
+        dnsNames: { type: array, items: { type: string } }
+        issuer: { type: string }
+        serial: { type: string }
+        notBefore: { type: string, format: date-time }
+        notAfter: { type: string, format: date-time }
+        keyType: { type: string, example: ECDSA P-256 }
+        status: { $ref: "#/components/schemas/CertificateStatus" }
+        owner:
+          type: object
+          nullable: true
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        locationCount: { type: integer, description: Locations where it is being seen now }
+        firstSeen: { type: string, format: date-time }
+    CertificatePage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Certificate" } }
+        total: { type: integer }
+    CertificateSummary:
+      type: object
+      required: [total, expired, expiring, unowned, locationUnknown, locations, locationProblems]
+      properties:
+        total: { type: integer }
+        expired: { type: integer }
+        expiring: { type: integer }
+        unowned: { type: integer }
+        locationUnknown: { type: integer }
+        locations: { type: integer }
+        locationProblems: { type: integer }
+    Sighting:
+      type: object
+      required: [source, locationId, location, firstSeen, lastSeen, current]
+      properties:
+        source: { type: string, enum: [scan, import] }
+        locationId: { type: string, format: uuid, nullable: true }
+        location: { type: string, nullable: true, example: "www.example.com:443" }
+        firstSeen: { type: string, format: date-time }
+        lastSeen: { type: string, format: date-time }
+        current: { type: boolean, description: False once a later check no longer finds it there }
+    CertificateDetail:
+      type: object
+      required: [certificate, subject, signatureAlgorithm, pem, sightings, canSetOwner]
+      properties:
+        certificate: { $ref: "#/components/schemas/Certificate" }
+        subject: { type: string }
+        signatureAlgorithm: { type: string }
+        pem: { type: string }
+        sightings: { type: array, items: { $ref: "#/components/schemas/Sighting" } }
+        canSetOwner: { type: boolean, description: Whether you may change the owning team }
+    ImportResult:
+      type: object
+      required: [added, alreadyKnown, certificateIds]
+      properties:
+        added: { type: integer }
+        alreadyKnown: { type: integer }
+        certificateIds: { type: array, items: { type: string, format: uuid } }
+    LocationStatus:
+      type: string
+      enum: [pending, ok, problem]
+    LocationCertificate:
+      type: object
+      required: [id, name, notAfter, status]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        status: { $ref: "#/components/schemas/CertificateStatus" }
+        notAfter: { type: string, format: date-time }
+    Location:
+      type: object
+      required: [id, host, port, status, problem, lastCheckedAt, certificates, canDelete]
+      properties:
+        id: { type: string, format: uuid }
+        host: { type: string }
+        port: { type: integer }
+        status: { $ref: "#/components/schemas/LocationStatus" }
+        problem: { type: string, nullable: true }
+        lastCheckedAt: { type: string, format: date-time, nullable: true }
+        certificates: { type: array, items: { $ref: "#/components/schemas/LocationCertificate" } }
+        canDelete: { type: boolean }
+    LocationPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Location" } }
+        total: { type: integer }
+    AddLocationsResult:
+      type: object
+      required: [added, alreadyKnown]
+      properties:
+        added: { type: integer }
+        alreadyKnown: { type: integer }
+    Job:
+      type: object
+      required: [id, kind, status, error, createdAt, finishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        kind: { type: string }
+        status: { type: string, enum: [queued, running, succeeded, failed] }
+        error: { type: string, nullable: true }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+    AuditEvent:
+      type: object
+      required: [id, at, actor, action, target, detail]
+      properties:
+        id: { type: integer, format: int64 }
+        at: { type: string, format: date-time }
+        actor: { type: string }
+        action: { type: string, example: certificate.owner_changed }
+        target: { type: string }
+        detail: { type: object, additionalProperties: true }
+    AuditPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/AuditEvent" } }
+        total: { type: integer }

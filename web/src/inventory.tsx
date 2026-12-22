@@ -1,0 +1,372 @@
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { api, atLeast, call, queryClient, type Schemas } from "./api";
+import { useMe } from "./session";
+import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager } from "./ui";
+
+const limit = 50;
+const statusLabel = { valid: "Valid", expiring: "Expiring", expired: "Expired", replaced: "Replaced" };
+type Status = keyof typeof statusLabel;
+const sorts = {
+  notAfter: "Expiring soonest",
+  "-notAfter": "Expiring last",
+  name: "Name",
+  "-firstSeen": "Newest found",
+} as const;
+type Sort = keyof typeof sorts;
+
+export function Inventory() {
+  const me = useMe();
+  const [params, setParams] = useSearchParams();
+  const [importing, setImporting] = useState(false);
+  const [text, setText] = useState(params.get("q") ?? "");
+
+  const set = (changes: Record<string, string | null>) =>
+    setParams(
+      (old) => {
+        const next = new URLSearchParams(old);
+        next.delete("offset");
+        for (const [k, v] of Object.entries(changes)) v ? next.set(k, v) : next.delete(k);
+        return next;
+      },
+      { replace: true },
+    );
+  useEffect(() => {
+    if (text === (params.get("q") ?? "")) return;
+    const timer = setTimeout(() => set({ q: text || null }), 250);
+    return () => clearTimeout(timer);
+  });
+
+  const offset = Number(params.get("offset")) || 0;
+  const status = params.get("status") as Status | null;
+  const query = {
+    q: params.get("q") ?? undefined,
+    status: status ?? undefined,
+    ownerTeamId: params.get("team") ?? undefined,
+    unowned: params.has("unowned") || undefined,
+    locationUnknown: params.has("unlocated") || undefined,
+    sort: (params.get("sort") as Sort | null) ?? undefined,
+    limit,
+    offset,
+  };
+  const list = useQuery({
+    queryKey: ["certificates", query],
+    queryFn: () => call(api.GET("/certificates", { params: { query } })),
+    placeholderData: keepPreviousData,
+  });
+  const summary = useQuery({
+    queryKey: ["certificates", "summary"],
+    queryFn: () => call(api.GET("/certificates/summary")),
+  });
+  const teams = useQuery({ queryKey: ["teams"], queryFn: () => call(api.GET("/teams")) });
+
+  const count = summary.data;
+  const views: { label: string; n?: number; on: boolean; go: Record<string, string | null>; tone?: string }[] = [
+    { label: "All", n: count?.total, on: !status && !query.unowned && !query.locationUnknown, go: {} },
+    { label: "Expired", n: count?.expired, on: status === "expired", go: { status: "expired" }, tone: "expired" },
+    { label: "Expiring", n: count?.expiring, on: status === "expiring", go: { status: "expiring" }, tone: "expiring" },
+    { label: "Location unknown", n: count?.locationUnknown, on: !!query.locationUnknown, go: { unlocated: "1" } },
+    { label: "No owner", n: count?.unowned, on: !!query.unowned, go: { unowned: "1" } },
+  ];
+  const filtered = !!(query.q || query.ownerTeamId || !views[0]?.on);
+
+  return (
+    <main>
+      <div className="title">
+        <h1>Certificates</h1>
+        {atLeast(me.role, "member") && (
+          <button type="button" className="primary" onClick={() => setImporting(true)}>
+            Import certificates
+          </button>
+        )}
+      </div>
+
+      <div className="views">
+        {views.map((v) => (
+          <button
+            type="button"
+            key={v.label}
+            aria-pressed={v.on}
+            className={v.n ? v.tone : undefined}
+            onClick={() => set({ status: null, unowned: null, unlocated: null, ...v.go })}
+          >
+            <strong>{v.n ?? "–"}</strong>
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="filters">
+        <input
+          type="search"
+          aria-label="Search certificates"
+          placeholder="Search name, issuer, serial or fingerprint"
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <select aria-label="Owner" value={query.ownerTeamId ?? ""} onChange={(e) => set({ team: e.target.value })}>
+          <option value="">Any owner</option>
+          {teams.data?.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Sort by" value={query.sort ?? "notAfter"} onChange={(e) => set({ sort: e.target.value })}>
+          {Object.entries(sorts).map(([k, v]) => (
+            <option key={k} value={k}>
+              {v}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <ErrorNote error={list.error} />
+      {list.data?.items.length === 0 && (
+        <p className="empty">
+          {filtered ? (
+            "No certificates match."
+          ) : (
+            <>
+              Nothing here yet. Import certificates you already have, or <Link to="/hostnames">add hostnames</Link> to
+              find the ones being served.
+            </>
+          )}
+        </p>
+      )}
+      {!!list.data?.items.length && (
+        <table aria-busy={list.isPlaceholderData}>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Expires</th>
+              <th>Seen at</th>
+              <th>Owner</th>
+              <th>Issuer</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.map((c) => (
+              <tr key={c.id}>
+                <td data-label="Name">
+                  <Link to={`/certificates/${c.id}`}>{c.name}</Link>
+                  <small>
+                    {c.keyType}
+                    {c.dnsNames.length > 1 && `, ${c.dnsNames.length} names`}
+                  </small>
+                </td>
+                <td data-label="Expires">
+                  <span className={`status ${c.status}`}>
+                    {c.status === "valid" ? "" : `${statusLabel[c.status]}: `}
+                    {fromNow(c.notAfter)}
+                  </span>
+                  <Life from={c.notBefore} to={c.notAfter} status={c.status} />
+                  <small>{formatDate(c.notAfter)}</small>
+                </td>
+                <td data-label="Seen at">
+                  {c.locationCount ? (
+                    `${c.locationCount} location${c.locationCount > 1 ? "s" : ""}`
+                  ) : (
+                    <span className="muted">Unknown</span>
+                  )}
+                </td>
+                <td data-label="Owner">{c.owner?.name ?? <span className="muted">No owner</span>}</td>
+                <td data-label="Issuer">{c.issuer}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {list.data && (
+        <Pager offset={offset} limit={limit} total={list.data.total} onChange={(o) => set({ offset: String(o) })} />
+      )}
+      {importing && <ImportDialog onClose={() => setImporting(false)} />}
+    </main>
+  );
+}
+
+function ImportDialog({ onClose }: { onClose: () => void }) {
+  const [pem, setPem] = useState("");
+  const run = useMutation({
+    mutationFn: () => call(api.POST("/certificates/import", { body: { pem } })),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["certificates"] }),
+  });
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    run.mutate();
+  };
+  return (
+    <Dialog title="Import certificates" onClose={onClose}>
+      {run.data ? (
+        <p>
+          Added {run.data.added}. {run.data.alreadyKnown > 0 && `${run.data.alreadyKnown} already in the inventory.`}
+        </p>
+      ) : (
+        <form onSubmit={submit}>
+          <p>Paste one or more PEM certificates, or choose files. Leave private keys out: they are refused.</p>
+          <label>
+            Files
+            <input
+              type="file"
+              multiple
+              accept=".pem,.crt,.cer,.txt"
+              onChange={async (e) => {
+                const parts = await Promise.all([...(e.target.files ?? [])].map((f) => f.text()));
+                setPem(parts.join("\n"));
+              }}
+            />
+          </label>
+          <label>
+            Certificates
+            <textarea
+              rows={9}
+              required
+              spellCheck={false}
+              placeholder="-----BEGIN CERTIFICATE-----"
+              value={pem}
+              onChange={(e) => setPem(e.target.value)}
+            />
+          </label>
+          <ErrorNote error={run.error} />
+          <button className="primary" disabled={run.isPending}>
+            Import
+          </button>
+        </form>
+      )}
+    </Dialog>
+  );
+}
+
+export function CertificatePage() {
+  const { id = "" } = useParams();
+  const detail = useQuery({
+    queryKey: ["certificates", id],
+    queryFn: () => call(api.GET("/certificates/{id}", { params: { path: { id } } })),
+  });
+  if (!detail.data) {
+    return (
+      <main>
+        <ErrorNote error={detail.error} />
+      </main>
+    );
+  }
+  const { certificate: c, sightings } = detail.data;
+  const now = sightings.filter((s) => s.current && s.location);
+  const before = sightings.filter((s) => !s.current && s.location);
+  const imported = sightings.find((s) => s.source === "import");
+  const download = `data:application/x-pem-file,${encodeURIComponent(detail.data.pem)}`;
+  return (
+    <main>
+      <Link to="/" className="back">
+        All certificates
+      </Link>
+      <div className="title">
+        <h1>{c.name}</h1>
+        <a className="button" href={download} download={`${c.name.replace(/[^\w.-]+/g, "_")}.pem`}>
+          Download PEM
+        </a>
+      </div>
+      <div className="headline">
+        <span className={`status ${c.status}`}>
+          {statusLabel[c.status]}
+          {c.status !== "replaced" && `, ${c.status === "expired" ? "ended" : "ends"} ${fromNow(c.notAfter)}`}
+        </span>
+        <Life from={c.notBefore} to={c.notAfter} status={c.status} />
+        <small>
+          {formatDate(c.notBefore)} to {formatDate(c.notAfter)}
+        </small>
+      </div>
+
+      <div className="columns">
+        <section>
+          <h2>Where it is served</h2>
+          {now.length === 0 && (
+            <p className="empty">
+              Not seen anywhere right now. <Link to="/hostnames">Add the hostname</Link> that uses it to track it.
+            </p>
+          )}
+          <SightingList items={now} />
+          {before.length > 0 && (
+            <>
+              <h3>Seen before</h3>
+              <SightingList items={before} />
+            </>
+          )}
+          {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
+        </section>
+        <section>
+          <h2>Details</h2>
+          <dl>
+            <dt>Owner</dt>
+            <dd>
+              <Owner detail={detail.data} />
+            </dd>
+            <dt>Names</dt>
+            <dd>{c.dnsNames.length ? c.dnsNames.map((n) => <div key={n}>{n}</div>) : "None"}</dd>
+            <dt>Issuer</dt>
+            <dd>{c.issuer}</dd>
+            <dt>Subject</dt>
+            <dd>{detail.data.subject || "Empty"}</dd>
+            <dt>Key</dt>
+            <dd>
+              {c.keyType}, signed with {detail.data.signatureAlgorithm}
+            </dd>
+            <dt>Serial</dt>
+            <dd className="code">{c.serial}</dd>
+            <dt>SHA-256</dt>
+            <dd className="code">{c.sha256}</dd>
+          </dl>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+function SightingList({ items }: { items: Schemas["Sighting"][] }) {
+  return (
+    <ul className="rows">
+      {items.map((s) => (
+        <li key={s.locationId}>
+          <strong>{s.location}</strong>
+          <small>
+            Since {formatDate(s.firstSeen)}, last seen {fromNow(s.lastSeen)}
+          </small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Owner({ detail }: { detail: Schemas["CertificateDetail"] }) {
+  const { id, owner } = detail.certificate;
+  const teams = useQuery({ queryKey: ["teams"], queryFn: () => call(api.GET("/teams")) });
+  const save = useMutation({
+    mutationFn: (teamId: string | null) =>
+      call(api.PUT("/certificates/{id}/owner", { params: { path: { id } }, body: { teamId } })),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["certificates"] }),
+        queryClient.invalidateQueries({ queryKey: ["teams"] }),
+      ]),
+  });
+  if (!detail.canSetOwner) return <>{owner?.name ?? "No owner"}</>;
+  return (
+    <>
+      <select
+        aria-label="Owner"
+        disabled={save.isPending}
+        value={owner?.id ?? ""}
+        onChange={(e) => save.mutate(e.target.value || null)}
+      >
+        <option value="">No owner</option>
+        {teams.data?.map((t) => (
+          <option key={t.id} value={t.id}>
+            {t.name}
+          </option>
+        ))}
+      </select>
+      <ErrorNote error={save.error} />
+    </>
+  );
+}
