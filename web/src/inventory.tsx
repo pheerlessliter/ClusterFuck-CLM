@@ -6,7 +6,7 @@ import { CertificateFindings } from "./insights";
 import { OpenReplacements, ReplaceDialog } from "./replacements";
 import { OpenRequests, Renewal, RequestDialog, useIssuers } from "./requests";
 import { useMe } from "./session";
-import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager } from "./ui";
+import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager, SearchBox } from "./ui";
 
 const limit = 50;
 const statusLabel = { valid: "Valid", expiring: "Expiring", expired: "Expired", revoked: "Revoked", replaced: "Replaced" };
@@ -52,6 +52,8 @@ export function Inventory() {
     ownerTeamId: params.get("team") ?? undefined,
     unowned: params.has("unowned") || undefined,
     locationUnknown: params.has("unlocated") || undefined,
+    // Usually revoked on purpose. Those still being served stay, and the Revoked view has them all.
+    withoutRevoked: !status || undefined,
     sort: (params.get("sort") as Sort | null) ?? undefined,
     limit,
     offset,
@@ -61,9 +63,17 @@ export function Inventory() {
     queryFn: () => call(api.GET("/certificates/groups", { params: { query } })),
     placeholderData: keepPreviousData,
   });
+  const hiddenQuery = { ...query, withoutRevoked: undefined, status: "revoked" as const, locationUnknown: true, limit: 1, offset: 0 };
+  const hidden = useQuery({
+    queryKey: ["certificates", "groups", hiddenQuery],
+    queryFn: () => call(api.GET("/certificates/groups", { params: { query: hiddenQuery } })),
+    enabled: !status,
+    placeholderData: keepPreviousData,
+  });
+  const revoked = status ? 0 : (hidden.data?.certificateTotal ?? 0);
   const summary = useQuery({
     queryKey: ["certificates", "summary"],
-    queryFn: () => call(api.GET("/certificates/summary")),
+    queryFn: () => call(api.GET("/certificates/summary", { params: { query: { withoutRevoked: true } } })),
   });
   const teams = useQuery({ queryKey: ["teams"], queryFn: () => call(api.GET("/teams")) });
 
@@ -129,12 +139,11 @@ export function Inventory() {
       </div>
 
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search certificates"
+        <SearchBox
+          label="Search certificates"
           placeholder="Search name, issuer, serial or fingerprint"
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={setText}
         />
         <select aria-label="Owner" value={query.ownerTeamId ?? ""} onChange={(e) => set({ team: e.target.value })}>
           <option value="">Any owner</option>
@@ -192,6 +201,14 @@ export function Inventory() {
         <p className="muted total">
           {list.data.certificateTotal} certificates in {list.data.total} group{list.data.total > 1 ? "s" : ""}. Those for exactly the same
           names are together.
+        </p>
+      )}
+      {revoked > 0 && (
+        <p className="muted total">
+          {revoked} revoked certificate{revoked > 1 ? "s that nothing serves are" : " that nothing serves is"} hidden.{" "}
+          <button type="button" className="link" onClick={() => set({ status: "revoked", unowned: null, unlocated: null })}>
+            Show revoked
+          </button>
         </p>
       )}
       {list.data && (

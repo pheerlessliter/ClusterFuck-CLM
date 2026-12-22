@@ -47,6 +47,7 @@ button:disabled { opacity: 0.5; cursor: default; }
 .danger { color: var(--bad); border-color: var(--bad); }
 .plain { border-color: transparent; background: none; color: var(--muted); padding-inline: 0; }
 .plain:hover { color: var(--ink); border-color: transparent; }
+.link { border: 0; background: none; padding: 0; min-height: 0; text-decoration: underline; text-underline-offset: 3px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 input, select, textarea {
@@ -86,7 +87,12 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px;
 .tabs a.active { border-color: var(--brand); }
 
 .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
-.filters input[type="search"] { flex: 1 1 280px; width: auto; }
+.search { position: relative; flex: 1 1 280px; }
+.search input { padding-right: 42px; }
+.search input::-webkit-search-cancel-button { display: none; }
+.search button { position: absolute; inset: 0 0 0 auto; width: 42px; min-height: 0; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.search svg { width: 13px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; }
+.search button:hover svg { stroke: var(--ink); }
 .filters select { width: auto; flex: 0 1 190px; }
 
 table { width: 100%; border-collapse: collapse; }

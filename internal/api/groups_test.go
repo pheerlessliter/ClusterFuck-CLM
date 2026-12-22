@@ -158,4 +158,21 @@ func TestCertificateGroups(t *testing.T) {
 	if detail.SameNames == nil || len(detail.SameNames) != 0 {
 		t.Errorf("got %+v", detail.SameNames)
 	}
+
+	// A revoked certificate can be left out, but not while something serves it.
+	// With its successor revoked, the old one is no longer replaced.
+	exec(`UPDATE certificates SET revoked_at = now() WHERE id = ANY($1)`, []uuid.UUID{ecdsa, rsa, loneA})
+	check(get("?withoutRevoked=true", 3, 4)[0], 0, ecdsa, old)
+	check(get("?withoutRevoked=true&status=expiring", 1, 1)[0], 1, old)
+	check(get("?withoutRevoked=false&status=expiring", 1, 1)[0], 2, old)
+	get("?status=revoked&locationUnknown=true", 2, 2)
+	var list api.CertificatePage
+	admin.want(200, "GET", "/certificates?withoutRevoked=true", nil, &list)
+	var everything, without api.CertificateSummary
+	admin.want(200, "GET", "/certificates/summary", nil, &everything)
+	admin.want(200, "GET", "/certificates/summary?withoutRevoked=true", nil, &without)
+	if list.Total != 4 || everything.Total != 6 || without.Total != 4 || everything.Revoked != 3 || without.Revoked != 3 ||
+		everything.LocationUnknown != 5 || without.LocationUnknown != 3 || everything.Unowned != 6 || without.Unowned != 4 {
+		t.Errorf("got %d, %+v and %+v", list.Total, everything, without)
+	}
 }

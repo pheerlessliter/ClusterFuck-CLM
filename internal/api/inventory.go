@@ -26,6 +26,9 @@ const certificateColumns = `id, COALESCE(sha256, ''), sha256 IS NULL, name, dns_
 // groupOrder is the order of the certificates for the same names.
 const groupOrder = `status = 'replaced', location_count = 0, not_after, key_type, id`
 
+// revokedUnseen is the condition for certificates that withoutRevoked leaves out.
+const revokedUnseen = `(status = 'revoked' AND location_count = 0)`
+
 func certificateFields(c *Certificate, ownerID **uuid.UUID, ownerName **string) []any {
 	return []any{&c.Id, &c.Sha256, &c.Reported, &c.Name, &c.DnsNames, &c.Issuer, &c.Serial, &c.NotBefore, &c.NotAfter, &c.KeyType,
 		&c.Status, ownerID, ownerName, &c.LocationCount, &c.Sources, &c.FirstSeen}
@@ -78,6 +81,9 @@ func (p ListCertificatesParams) matching() (sql string, args []any) {
 	if p.LocationUnknown != nil {
 		filter(`(location_count = 0) = ?`, *p.LocationUnknown)
 	}
+	if p.WithoutRevoked != nil && *p.WithoutRevoked {
+		where = append(where, "NOT "+revokedUnseen)
+	}
 	return strings.Join(where, " AND "), args
 }
 
@@ -126,6 +132,10 @@ func (s *Server) ListCertificateGroups(ctx context.Context, r ListCertificateGro
 			order = "max(first_seen) DESC"
 		}
 	}
+	others := "true"
+	if p.WithoutRevoked != nil && *p.WithoutRevoked {
+		others = "NOT " + revokedUnseen
+	}
 	matching := `WITH matching AS MATERIALIZED (SELECT *, names_group(id, dns_names) AS names FROM certificate_inventory WHERE ` + where + `)`
 
 	out := CertificateGroupPage{Items: []CertificateGroup{}}
@@ -134,7 +144,7 @@ func (s *Server) ListCertificateGroups(ctx context.Context, r ListCertificateGro
 			SELECT names, row_number() OVER (ORDER BY %s, names) AS position, count(*) AS matched
 			FROM matching GROUP BY names ORDER BY position LIMIT %d OFFSET %d)
 		SELECT (SELECT count(DISTINCT names) FROM matching), (SELECT count(*) FROM matching),
-			position, (SELECT count(*) FROM certificates c WHERE names_group(c.id, c.dns_names) = names) - matched, `, order, limit, offset)+
+			position, (SELECT count(*) FROM certificate_inventory c WHERE names_group(c.id, c.dns_names) = names AND %s) - matched, `, order, limit, offset, others)+
 		certificateColumns+` FROM groups JOIN matching USING (names) ORDER BY position, `+groupOrder, args...)
 	if err != nil {
 		return nil, err
@@ -162,14 +172,14 @@ func (s *Server) ListCertificateGroups(ctx context.Context, r ListCertificateGro
 	return ListCertificateGroups200JSONResponse(out), err
 }
 
-func (s *Server) GetCertificateSummary(ctx context.Context, _ GetCertificateSummaryRequestObject) (GetCertificateSummaryResponseObject, error) {
+func (s *Server) GetCertificateSummary(ctx context.Context, r GetCertificateSummaryRequestObject) (GetCertificateSummaryResponseObject, error) {
 	var out CertificateSummary
 	err := s.Store.QueryRow(ctx, `
-		SELECT count(*), count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'expiring'), count(*) FILTER (WHERE status = 'revoked'),
-		       count(*) FILTER (WHERE owner_team_id IS NULL), count(*) FILTER (WHERE location_count = 0),
+		SELECT count(*) FILTER (WHERE counts), count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'expiring'), count(*) FILTER (WHERE status = 'revoked'),
+		       count(*) FILTER (WHERE counts AND owner_team_id IS NULL), count(*) FILTER (WHERE counts AND location_count = 0),
 		       (SELECT count(*) FROM locations WHERE scanner_id IS NULL), (SELECT count(*) FROM locations WHERE problem IS NOT NULL),
 		       (SELECT count(*) FROM deployment_inventory), (SELECT count(*) FROM deployment_inventory WHERE problem)
-		FROM certificate_inventory`).
+		FROM certificate_inventory CROSS JOIN LATERAL (SELECT NOT ($1 AND `+revokedUnseen+`) AS counts) x`, r.Params.WithoutRevoked != nil && *r.Params.WithoutRevoked).
 		Scan(&out.Total, &out.Expired, &out.Expiring, &out.Revoked, &out.Unowned, &out.LocationUnknown, &out.Locations, &out.LocationProblems,
 			&out.Deployments, &out.DeploymentProblems)
 	return GetCertificateSummary200JSONResponse(out), err

@@ -1318,7 +1318,7 @@ export interface components {
             dnsNames: string[];
             /** @description Those that match the filters. Replaced ones are last, and those seen at a location first */
             certificates: components["schemas"]["Certificate"][];
-            /** @description Certificates for the same names that do not match the filters */
+            /** @description Certificates for the same names that do not match the filters, not counting those that `withoutRevoked` leaves out */
             otherCount: number;
         };
         CertificateGroupPage: {
@@ -1503,7 +1503,7 @@ export interface components {
             total: number;
             expired: number;
             expiring: number;
-            /** @description Leaves out revoked certificates that have been replaced */
+            /** @description Leaves out revoked certificates that have been replaced. `withoutRevoked` does not change this */
             revoked: number;
             unowned: number;
             locationUnknown: number;
@@ -2246,6 +2246,11 @@ export interface components {
         CertificateUnowned: boolean;
         /** @description Only certificates not currently seen at any location */
         CertificateLocationUnknown: boolean;
+        /**
+         * @description Leave out revoked certificates that are not seen at any location. One that is
+         *     still being served always stays, because browsers can reject it.
+         */
+        CertificateWithoutRevoked: boolean;
         CertificateSort: components["schemas"]["CertificateOrder"];
         Id: string;
         Limit: number;
@@ -2460,6 +2465,11 @@ export interface operations {
                 unowned?: components["parameters"]["CertificateUnowned"];
                 /** @description Only certificates not currently seen at any location */
                 locationUnknown?: components["parameters"]["CertificateLocationUnknown"];
+                /**
+                 * @description Leave out revoked certificates that are not seen at any location. One that is
+                 *     still being served always stays, because browsers can reject it.
+                 */
+                withoutRevoked?: components["parameters"]["CertificateWithoutRevoked"];
                 sort?: components["parameters"]["CertificateSort"];
                 limit?: components["parameters"]["Limit"];
                 offset?: components["parameters"]["Offset"];
@@ -2498,6 +2508,11 @@ export interface operations {
                 unowned?: components["parameters"]["CertificateUnowned"];
                 /** @description Only certificates not currently seen at any location */
                 locationUnknown?: components["parameters"]["CertificateLocationUnknown"];
+                /**
+                 * @description Leave out revoked certificates that are not seen at any location. One that is
+                 *     still being served always stays, because browsers can reject it.
+                 */
+                withoutRevoked?: components["parameters"]["CertificateWithoutRevoked"];
                 sort?: components["parameters"]["CertificateSort"];
                 limit?: components["parameters"]["Limit"];
                 offset?: components["parameters"]["Offset"];
@@ -2522,7 +2537,13 @@ export interface operations {
     };
     getCertificateSummary: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Leave out revoked certificates that are not seen at any location. One that is
+                 *     still being served always stays, because browsers can reject it.
+                 */
+                withoutRevoked?: components["parameters"]["CertificateWithoutRevoked"];
+            };
             header?: never;
             path?: never;
             cookie?: never;

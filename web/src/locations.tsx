@@ -4,7 +4,7 @@ import { Link, NavLink, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useScanners } from "./scanners";
 import { useMe } from "./session";
-import { Dialog, ErrorNote, formatDate, fromNow, Pager } from "./ui";
+import { Dialog, ErrorNote, formatDate, fromNow, Pager, SearchBox } from "./ui";
 
 const limit = 50;
 
@@ -43,13 +43,12 @@ export function Hostnames() {
       </div>
       <Tabs />
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search hostnames"
+        <SearchBox
+          label="Search hostnames"
           placeholder="Search hostnames"
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
+          onChange={(text) => {
+            setQ(text);
             setOffset(0);
           }}
         />
@@ -136,13 +135,12 @@ export function Platforms() {
       </div>
       <Tabs />
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search deployments"
+        <SearchBox
+          label="Search deployments"
           placeholder="Search name or platform"
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
+          onChange={(text) => {
+            setQ(text);
             setOffset(0);
           }}
         />
@@ -231,13 +229,12 @@ export function Scanned() {
       </div>
       <Tabs />
       <div className="filters">
-        <input
-          type="search"
-          aria-label="Search servers"
+        <SearchBox
+          label="Search servers"
           placeholder="Search address, name or certificate"
           value={q}
-          onChange={(e) => {
-            setQ(e.target.value);
+          onChange={(text) => {
+            setQ(text);
             setOffset(0);
           }}
         />
