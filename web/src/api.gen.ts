@@ -30,7 +30,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Sign in with a local account */
+        /**
+         * Sign in with a local account
+         * @description If `/meta` names a single sign-on provider, a browser can go to
+         *     `/session/sso?return=/path` instead.
+         */
         post: operations["signIn"];
         /** End the current session */
         delete: operations["signOut"];
@@ -491,6 +495,28 @@ export interface paths {
         patch: operations["updateUser"];
         trace?: never;
     };
+    "/role-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which single sign-on groups give which role */
+        get: operations["getRoleGroups"];
+        /**
+         * Set which single sign-on groups give which role
+         * @description Works at once, also for people who are signed in. Someone in none of the
+         *     groups is a viewer, or a member if one of their groups belongs to a team.
+         */
+        put: operations["setRoleGroups"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit": {
         parameters: {
             query?: never;
@@ -523,6 +549,8 @@ export interface components {
         Role: "viewer" | "member" | "operator" | "admin";
         Meta: {
             version: string;
+            /** @description Name of the single sign-on provider, if there is one */
+            sso: string | null;
         };
         TeamRef: {
             /** Format: uuid */
@@ -530,6 +558,8 @@ export interface components {
             name: string;
         };
         Me: {
+            /** @description True if you sign in through single sign-on and have no password here */
+            sso: boolean;
             /** Format: uuid */
             id: string;
             username: string;
@@ -543,20 +573,42 @@ export interface components {
             username: string;
             displayName: string;
             role: components["schemas"]["Role"];
+            /** @description What they can really do, with what their groups add to `role` */
+            effectiveRole: components["schemas"]["Role"];
+            /** @description Signs in through single sign-on */
+            sso: boolean;
             disabled: boolean;
             /** Format: date-time */
             createdAt: string;
         };
+        GroupNames: string[];
+        RoleGroupsInput: {
+            admin: components["schemas"]["GroupNames"];
+            operator: components["schemas"]["GroupNames"];
+            member: components["schemas"]["GroupNames"];
+        };
+        RoleGroups: {
+            admin: components["schemas"]["GroupNames"];
+            operator: components["schemas"]["GroupNames"];
+            member: components["schemas"]["GroupNames"];
+            /** @description Groups of people who have signed in */
+            seen: string[];
+        };
         TeamInput: {
             name: components["schemas"]["Name"];
             memberIds: string[];
+            /** @description Everyone in this single sign-on group is also a member. Leave it out to have none */
+            ssoGroup?: string | null;
         };
         TeamMember: {
             /** Format: uuid */
             id: string;
             displayName: string;
+            /** @description True if only their single sign-on group makes them a member */
+            viaGroup: boolean;
         };
         Team: {
+            ssoGroup: string | null;
             /** Format: uuid */
             id: string;
             name: string;
@@ -1677,6 +1729,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["User"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getRoleGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleGroups"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setRoleGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleGroupsInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleGroups"];
                 };
             };
             default: components["responses"]["Error"];

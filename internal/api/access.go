@@ -15,7 +15,11 @@ import (
 )
 
 func (s *Server) GetMeta(context.Context, GetMetaRequestObject) (GetMetaResponseObject, error) {
-	return GetMeta200JSONResponse{Version: s.Version}, nil
+	out := GetMeta200JSONResponse{Version: s.Version}
+	if s.SSO != nil {
+		out.Sso = &s.SSO.Name
+	}
+	return out, nil
 }
 
 func (s *Server) SignIn(ctx context.Context, r SignInRequestObject) (SignInResponseObject, error) {
@@ -107,7 +111,12 @@ func (s *Server) me(ctx context.Context, id *identity) (Me, error) {
 	teams, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (t TeamRef, err error) {
 		return t, row.Scan(&t.Id, &t.Name)
 	})
-	return Me{Id: id.UserID, Username: id.Username, DisplayName: id.DisplayName, Role: id.Role, Teams: list(teams)}, err
+	if err != nil {
+		return Me{}, err
+	}
+	var sso bool
+	err = s.Store.QueryRow(ctx, `SELECT sso_subject IS NOT NULL FROM users WHERE id = $1`, id.UserID).Scan(&sso)
+	return Me{Id: id.UserID, Username: id.Username, DisplayName: id.DisplayName, Role: id.Role, Teams: list(teams), Sso: sso}, err
 }
 
 // list makes an empty result encode as [] and not null.
@@ -193,14 +202,15 @@ func (s *Server) DeleteToken(ctx context.Context, r DeleteTokenRequestObject) (D
 }
 
 const teamQuery = `
-	SELECT t.id, t.name,
+	SELECT t.id, t.name, t.sso_group,
 	       (SELECT count(*)::int FROM certificates WHERE owner_team_id = t.id),
-	       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', u.id, 'displayName', u.display_name) ORDER BY lower(u.display_name))
-	                 FROM team_members m JOIN users u ON u.id = m.user_id WHERE m.team_id = t.id), '[]')
+	       COALESCE((SELECT jsonb_agg(jsonb_build_object('id', u.id, 'displayName', u.display_name, 'viaGroup', m.user_id IS NULL) ORDER BY lower(u.display_name))
+	                 FROM users u LEFT JOIN team_members m ON m.team_id = t.id AND m.user_id = u.id
+	                 WHERE m.user_id IS NOT NULL OR lower(t.sso_group) = ANY (u.sso_groups)), '[]')
 	FROM teams t `
 
 func scanTeam(row pgx.CollectableRow) (t Team, err error) {
-	return t, row.Scan(&t.Id, &t.Name, &t.CertificateCount, &t.Members)
+	return t, row.Scan(&t.Id, &t.Name, &t.SsoGroup, &t.CertificateCount, &t.Members)
 }
 
 func (s *Server) ListTeams(ctx context.Context, _ ListTeamsRequestObject) (ListTeamsResponseObject, error) {
@@ -224,9 +234,9 @@ func (s *Server) UpdateTeam(ctx context.Context, r UpdateTeamRequestObject) (Upd
 
 func (s *Server) saveTeam(ctx context.Context, action string, id *uuid.UUID, in TeamInput) (team Team, err error) {
 	err = s.change(ctx, action, func(tx pgx.Tx) (string, map[string]any, error) {
-		sql, args := `INSERT INTO teams (name) VALUES ($1) RETURNING id`, []any{in.Name}
+		sql, args := `INSERT INTO teams (name, sso_group) VALUES ($1, NULLIF(trim($2), '')) RETURNING id`, []any{in.Name, in.SsoGroup}
 		if id != nil {
-			sql, args = `UPDATE teams SET name = $1 WHERE id = $2 RETURNING id`, []any{in.Name, *id}
+			sql, args = `UPDATE teams SET name = $1, sso_group = NULLIF(trim($2), '') WHERE id = $3 RETURNING id`, []any{in.Name, in.SsoGroup, *id}
 		}
 		var teamID uuid.UUID
 		if err := tx.QueryRow(ctx, sql, args...).Scan(&teamID); err != nil {
@@ -253,7 +263,11 @@ func (s *Server) saveTeam(ctx context.Context, action string, id *uuid.UUID, in 
 		for _, m := range team.Members {
 			names = append(names, m.DisplayName)
 		}
-		return team.Name, map[string]any{"members": names}, err
+		detail := map[string]any{"members": names}
+		if team.SsoGroup != nil {
+			detail["group"] = *team.SsoGroup
+		}
+		return team.Name, detail, err
 	})
 	return team, err
 }
@@ -269,10 +283,21 @@ func (s *Server) DeleteTeam(ctx context.Context, r DeleteTeamRequestObject) (Del
 	return DeleteTeam204Response{}, err
 }
 
-const userColumns = `id, username, display_name, role, disabled, created_at`
+const userColumns = `id, username, display_name, role, disabled, created_at, sso_subject IS NOT NULL,
+	(SELECT a.role FROM user_access a WHERE a.user_id = users.id)`
 
 func scanUser(row pgx.CollectableRow) (u User, err error) {
-	return u, row.Scan(&u.Id, &u.Username, &u.DisplayName, &u.Role, &u.Disabled, &u.CreatedAt)
+	return u, row.Scan(&u.Id, &u.Username, &u.DisplayName, &u.Role, &u.Disabled, &u.CreatedAt, &u.Sso, &u.EffectiveRole)
+}
+
+// oneUser is for after a change. RETURNING would still see the old role in
+// user_access.
+func oneUser(ctx context.Context, tx pgx.Tx, id uuid.UUID) (User, error) {
+	rows, err := tx.Query(ctx, `SELECT `+userColumns+` FROM users WHERE id = $1`, id)
+	if err != nil {
+		return User{}, err
+	}
+	return pgx.CollectExactlyOneRow(rows, scanUser)
 }
 
 func (s *Server) ListUsers(ctx context.Context, _ ListUsersRequestObject) (ListUsersResponseObject, error) {
@@ -288,15 +313,16 @@ func (s *Server) CreateUser(ctx context.Context, r CreateUserRequestObject) (Cre
 	hash := auth.HashPassword(r.Body.Password)
 	var user User
 	err := s.change(ctx, "user.created", func(tx pgx.Tx) (string, map[string]any, error) {
-		rows, err := tx.Query(ctx, `INSERT INTO users (username, display_name, role, password_hash)
-			VALUES ($1, $2, $3, $4) RETURNING `+userColumns, r.Body.Username, r.Body.DisplayName, r.Body.Role, hash)
-		if err != nil {
-			return "", nil, err
-		}
-		user, err = pgx.CollectExactlyOneRow(rows, scanUser)
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `INSERT INTO users (username, display_name, role, password_hash)
+			VALUES ($1, $2, $3, $4) RETURNING id`, r.Body.Username, r.Body.DisplayName, r.Body.Role, hash).Scan(&id)
 		if violates(err, "users_username_key") {
 			err = problem(http.StatusConflict, "name_taken", "That username is already in use")
 		}
+		if err != nil {
+			return "", nil, err
+		}
+		user, err = oneUser(ctx, tx, id)
 		return user.Username, map[string]any{"role": user.Role}, err
 	})
 	return CreateUser201JSONResponse(user), err
@@ -326,15 +352,19 @@ func (s *Server) UpdateUser(ctx context.Context, r UpdateUserRequestObject) (Upd
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE role = 'admin' ORDER BY id FOR UPDATE`); err != nil {
 			return "", nil, err
 		}
-		rows, err := tx.Query(ctx, `UPDATE users SET
+		var id uuid.UUID
+		err := tx.QueryRow(ctx, `UPDATE users SET
 				display_name = COALESCE($2, display_name), role = COALESCE($3, role),
 				disabled = COALESCE($4, disabled), password_hash = COALESCE($5, password_hash)
-			WHERE id = $1 RETURNING `+userColumns, r.Id, r.Body.DisplayName, r.Body.Role, r.Body.Disabled, hash)
+			WHERE id = $1 RETURNING id`, r.Id, r.Body.DisplayName, r.Body.Role, r.Body.Disabled, hash).Scan(&id)
 		if err != nil {
 			return "", nil, err
 		}
-		if user, err = pgx.CollectExactlyOneRow(rows, scanUser); err != nil {
+		if user, err = oneUser(ctx, tx, id); err != nil {
 			return "", nil, err
+		}
+		if user.Sso && hash != nil {
+			return "", nil, problem(http.StatusConflict, "sso_user", "This person signs in through single sign-on and has no password here")
 		}
 		var admins int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = 'admin' AND NOT disabled`).Scan(&admins); err != nil {

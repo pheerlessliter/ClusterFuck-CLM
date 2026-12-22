@@ -131,7 +131,8 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
 .signin { max-width: 380px; padding-top: 14vh; }
 .signin h1 { margin: 16px 0 4px; }
 .signin form { margin-top: 28px; }
-.signin .primary { width: 100%; padding-block: 11px; }
+.signin form button, .signin a.button { width: 100%; padding-block: 11px; }
+.signin a.button { display: block; margin: 28px 0 24px; text-align: center; }
 
 @media (max-width: 720px) {
   input, select, textarea { font-size: 16px; }

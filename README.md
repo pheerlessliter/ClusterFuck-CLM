@@ -137,6 +137,28 @@ Finding or importing a certificate does not make you its owner. An operator
 assigns the first owner, because owners will be able to change certificates
 once renewals arrive.
 
+## Single sign-on
+
+Local accounts always work. To also let people sign in through Okta, or any other
+OpenID Connect provider, register a web application there with the redirect
+address `<CLM_PUBLIC_URL>/api/v1/session/sso/callback`, and set the `CLM_OIDC_`
+settings below.
+
+For Okta, assign the application to the people who may use this, and
+[add a groups claim](https://developer.okta.com/docs/guides/customize-tokens-groups-claim/main)
+that includes the groups you want to use. AD groups work once Okta imports them.
+A custom authorization server may not know the `groups` scope. If so, set
+`CLM_OIDC_SCOPES` to `openid profile email`.
+
+On the Teams page, an admin sets which groups give a role, and which group
+belongs to each team. Everyone else who signs in is a viewer. A change here works
+at once. A change in the provider works from the person's next sign-in, which is
+after 12 hours at most.
+
+API tokens of someone who uses single sign-on stop working 30 days after their
+last sign-in. For automation, create a local user instead. Keep one local admin,
+in case the provider is down.
+
 ## API
 
 The web UI only uses the public API, so anything it does can be scripted. The
@@ -156,6 +178,12 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_PUBLIC_URL` | | The address people use. Set it to an `https://` address in production, which also restricts session cookies to HTTPS |
 | `CLM_ADMIN_PASSWORD` | generated | Password for the first `admin` user. Ignored after that |
 | `CLM_MASTER_KEY_FILE` | | File holding the key that encrypts integration credentials. Created if missing. Integrations need it |
+| `CLM_OIDC_ISSUER` | | Turns on single sign-on. The issuer address, such as `https://example.okta.com`. Needs `CLM_PUBLIC_URL` and the next two |
+| `CLM_OIDC_CLIENT_ID` | | From the provider |
+| `CLM_OIDC_CLIENT_SECRET_FILE` | | File holding the client secret |
+| `CLM_OIDC_NAME` | `single sign-on` | Name on the sign-in button, such as `Okta` |
+| `CLM_OIDC_SCOPES` | `openid profile email groups` | What to ask the provider for |
+| `CLM_OIDC_GROUPS_CLAIM` | `groups` | Claim that lists the person's groups |
 | `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration |
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |

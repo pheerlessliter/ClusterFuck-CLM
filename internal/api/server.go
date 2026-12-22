@@ -41,6 +41,7 @@ type Server struct {
 	Secrets *secrets.Box
 	// SecureCookies must be on whenever the site is served over HTTPS.
 	SecureCookies bool
+	SSO           *auth.SSO // nil without single sign-on
 
 	signIns auth.Throttle
 }
@@ -111,6 +112,14 @@ func (s *Server) Handler() (http.Handler, error) {
 		w.Header().Set("Content-Type", "application/yaml")
 		w.Write(apispec.YAML)
 	})
+	if s.SSO != nil {
+		for path, page := range map[string]http.HandlerFunc{ssoPath: s.startSSO, SSOCallback: s.finishSSO} {
+			outer.Handle("GET "+path, s.identify(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Cache-Control", "no-store")
+				page(w, r)
+			})))
+		}
+	}
 	outer.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		w.Header().Set("Cache-Control", "no-store")
@@ -237,13 +246,12 @@ func (s *Server) identify(next http.Handler) http.Handler {
 	})
 }
 
-const identityColumns = `u.id, u.username, u.display_name, u.role,
-	ARRAY(SELECT team_id FROM team_members WHERE user_id = u.id)`
+const identityColumns = `u.id, u.username, u.display_name, a.role, a.teams`
 
 func (s *Server) fromSession(ctx context.Context, secret string) (*identity, error) {
 	id := &identity{SessionHash: auth.HashSecret(secret)}
 	err := s.Store.QueryRow(ctx, `SELECT `+identityColumns+`
-		FROM sessions x JOIN users u ON u.id = x.user_id
+		FROM sessions x JOIN users u ON u.id = x.user_id JOIN user_access a ON a.user_id = u.id
 		WHERE x.token_hash = $1 AND x.expires_at > now() AND NOT u.disabled`, id.SessionHash).
 		Scan(&id.UserID, &id.Username, &id.DisplayName, &id.Role, &id.Teams)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -261,8 +269,9 @@ func (s *Server) fromToken(ctx context.Context, secret string) (*identity, error
 			WHERE token_hash = $1 AND expires_at > now()
 			RETURNING user_id, name, role
 		)
-		SELECT `+identityColumns+`, x.name, x.role FROM x JOIN users u ON u.id = x.user_id
-		WHERE NOT u.disabled`, auth.HashSecret(secret)).
+		SELECT `+identityColumns+`, x.name, x.role FROM x JOIN users u ON u.id = x.user_id JOIN user_access a ON a.user_id = u.id
+		-- Someone who has left can no longer sign in, but nobody tells this server.
+		WHERE NOT u.disabled AND (u.sso_subject IS NULL OR u.sso_signed_in_at > now() - interval '30 days')`, auth.HashSecret(secret)).
 		Scan(&id.UserID, &id.Username, &id.DisplayName, &id.Role, &id.Teams, &id.TokenName, &limit)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil

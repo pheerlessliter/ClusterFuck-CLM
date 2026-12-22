@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/auth"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/akamai"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/aws"
@@ -120,7 +121,12 @@ func run() error {
 		return err
 	}
 
+	sso, err := singleSignOn()
+	if err != nil {
+		return err
+	}
 	apiHandler, err := (&api.Server{
+		SSO:   sso,
 		Store: st, Version: version, Kinds: kinds, Secrets: box,
 		SecureCookies: strings.HasPrefix(os.Getenv("CLM_PUBLIC_URL"), "https://"),
 	}).Handler()
@@ -161,6 +167,27 @@ func run() error {
 		return nil
 	}
 	return err
+}
+
+// singleSignOn returns nil if it is not set up.
+func singleSignOn() (*auth.SSO, error) {
+	issuer, public := os.Getenv("CLM_OIDC_ISSUER"), strings.TrimSuffix(os.Getenv("CLM_PUBLIC_URL"), "/")
+	if issuer == "" {
+		return nil, nil
+	}
+	id, file := os.Getenv("CLM_OIDC_CLIENT_ID"), os.Getenv("CLM_OIDC_CLIENT_SECRET_FILE")
+	if id == "" || file == "" || public == "" {
+		return nil, errors.New("CLM_OIDC_ISSUER also needs CLM_OIDC_CLIENT_ID, CLM_OIDC_CLIENT_SECRET_FILE and CLM_PUBLIC_URL")
+	}
+	secret, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("CLM_OIDC_CLIENT_SECRET_FILE: %w", err)
+	}
+	return &auth.SSO{
+		Name: env("CLM_OIDC_NAME", "single sign-on"), Issuer: issuer, ClientID: id, ClientSecret: strings.TrimSpace(string(secret)),
+		RedirectURL: public + api.SSOCallback, GroupsClaim: env("CLM_OIDC_GROUPS_CLAIM", "groups"),
+		Scopes: strings.Fields(env("CLM_OIDC_SCOPES", "openid profile email groups")),
+	}, nil
 }
 
 func firstAdmin(ctx context.Context, st *store.Store) error {

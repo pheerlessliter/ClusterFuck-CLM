@@ -433,6 +433,9 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+// GroupNames defines model for GroupNames.
+type GroupNames = []string
+
 // ImportResult defines model for ImportResult.
 type ImportResult struct {
 	Added          int                  `json:"added"`
@@ -527,13 +530,18 @@ type Me struct {
 	DisplayName string             `json:"displayName"`
 	Id          openapi_types.UUID `json:"id"`
 	Role        Role               `json:"role"`
-	Teams       []TeamRef          `json:"teams"`
-	Username    string             `json:"username"`
+
+	// Sso True if you sign in through single sign-on and have no password here
+	Sso      bool      `json:"sso"`
+	Teams    []TeamRef `json:"teams"`
+	Username string    `json:"username"`
 }
 
 // Meta defines model for Meta.
 type Meta struct {
-	Version string `json:"version"`
+	// Sso Name of the single sign-on provider, if there is one
+	Sso     *string `json:"sso"`
+	Version string  `json:"version"`
 }
 
 // Name defines model for Name.
@@ -571,6 +579,23 @@ type RenewalState string
 // Role defines model for Role.
 type Role string
 
+// RoleGroups defines model for RoleGroups.
+type RoleGroups struct {
+	Admin    GroupNames `json:"admin"`
+	Member   GroupNames `json:"member"`
+	Operator GroupNames `json:"operator"`
+
+	// Seen Groups of people who have signed in
+	Seen []string `json:"seen"`
+}
+
+// RoleGroupsInput defines model for RoleGroupsInput.
+type RoleGroupsInput struct {
+	Admin    GroupNames `json:"admin"`
+	Member   GroupNames `json:"member"`
+	Operator GroupNames `json:"operator"`
+}
+
 // Sighting defines model for Sighting.
 type Sighting struct {
 	// Current False once a later check no longer finds it there
@@ -602,18 +627,25 @@ type Team struct {
 	Id               openapi_types.UUID `json:"id"`
 	Members          []TeamMember       `json:"members"`
 	Name             string             `json:"name"`
+	SsoGroup         *string            `json:"ssoGroup"`
 }
 
 // TeamInput defines model for TeamInput.
 type TeamInput struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 	Name      Name                 `json:"name"`
+
+	// SsoGroup Everyone in this single sign-on group is also a member. Leave it out to have none
+	SsoGroup *string `json:"ssoGroup"`
 }
 
 // TeamMember defines model for TeamMember.
 type TeamMember struct {
 	DisplayName string             `json:"displayName"`
 	Id          openapi_types.UUID `json:"id"`
+
+	// ViaGroup True if only their single sign-on group makes them a member
+	ViaGroup bool `json:"viaGroup"`
 }
 
 // TeamRef defines model for TeamRef.
@@ -624,12 +656,18 @@ type TeamRef struct {
 
 // User defines model for User.
 type User struct {
-	CreatedAt   time.Time          `json:"createdAt"`
-	Disabled    bool               `json:"disabled"`
-	DisplayName string             `json:"displayName"`
-	Id          openapi_types.UUID `json:"id"`
-	Role        Role               `json:"role"`
-	Username    string             `json:"username"`
+	CreatedAt   time.Time `json:"createdAt"`
+	Disabled    bool      `json:"disabled"`
+	DisplayName string    `json:"displayName"`
+
+	// EffectiveRole What they can really do, with what their groups add to `role`
+	EffectiveRole Role               `json:"effectiveRole"`
+	Id            openapi_types.UUID `json:"id"`
+	Role          Role               `json:"role"`
+
+	// Sso Signs in through single sign-on
+	Sso      bool   `json:"sso"`
+	Username string `json:"username"`
 }
 
 // Id defines model for Id.
@@ -787,6 +825,9 @@ type AddLocationsJSONRequestBody AddLocationsJSONBody
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody ChangePasswordJSONBody
 
+// SetRoleGroupsJSONRequestBody defines body for SetRoleGroups for application/json ContentType.
+type SetRoleGroupsJSONRequestBody = RoleGroupsInput
+
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody SignInJSONBody
 
@@ -873,6 +914,12 @@ type ServerInterface interface {
 	// GetMeta Application version
 	// (GET /meta)
 	GetMeta(w http.ResponseWriter, r *http.Request)
+	// GetRoleGroups Which single sign-on groups give which role
+	// (GET /role-groups)
+	GetRoleGroups(w http.ResponseWriter, r *http.Request)
+	// SetRoleGroups Set which single sign-on groups give which role
+	// (PUT /role-groups)
+	SetRoleGroups(w http.ResponseWriter, r *http.Request)
 	// SignOut End the current session
 	// (DELETE /session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -1640,6 +1687,34 @@ func (siw *ServerInterfaceWrapper) GetMeta(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// GetRoleGroups operation middleware
+func (siw *ServerInterfaceWrapper) GetRoleGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRoleGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetRoleGroups operation middleware
+func (siw *ServerInterfaceWrapper) SetRoleGroups(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetRoleGroups(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignOut operation middleware
 func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
 
@@ -2009,6 +2084,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/users", wrapper.ListUsers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/users", wrapper.CreateUser)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/users/{id}", wrapper.UpdateUser)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/role-groups", wrapper.GetRoleGroups)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/role-groups", wrapper.SetRoleGroups)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/audit", wrapper.ListAuditEvents)
 
 	return m
@@ -2830,6 +2907,83 @@ func (response GetMeta200JSONResponse) VisitGetMetaResponse(w http.ResponseWrite
 	return err
 }
 
+type GetRoleGroupsRequestObject struct {
+}
+
+type GetRoleGroupsResponseObject interface {
+	VisitGetRoleGroupsResponse(w http.ResponseWriter) error
+}
+
+type GetRoleGroups200JSONResponse RoleGroups
+
+func (response GetRoleGroups200JSONResponse) VisitGetRoleGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRoleGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetRoleGroupsdefaultJSONResponse) VisitGetRoleGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetRoleGroupsRequestObject struct {
+	Body *SetRoleGroupsJSONRequestBody
+}
+
+type SetRoleGroupsResponseObject interface {
+	VisitSetRoleGroupsResponse(w http.ResponseWriter) error
+}
+
+type SetRoleGroups200JSONResponse RoleGroups
+
+func (response SetRoleGroups200JSONResponse) VisitSetRoleGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetRoleGroupsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetRoleGroupsdefaultJSONResponse) VisitSetRoleGroupsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignOutRequestObject struct {
 }
 
@@ -3376,6 +3530,12 @@ type StrictServerInterface interface {
 	// GetMeta Application version
 	// (GET /meta)
 	GetMeta(ctx context.Context, request GetMetaRequestObject) (GetMetaResponseObject, error)
+	// GetRoleGroups Which single sign-on groups give which role
+	// (GET /role-groups)
+	GetRoleGroups(ctx context.Context, request GetRoleGroupsRequestObject) (GetRoleGroupsResponseObject, error)
+	// SetRoleGroups Set which single sign-on groups give which role
+	// (PUT /role-groups)
+	SetRoleGroups(ctx context.Context, request SetRoleGroupsRequestObject) (SetRoleGroupsResponseObject, error)
 	// SignOut End the current session
 	// (DELETE /session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -4045,6 +4205,61 @@ func (sh *strictHandler) GetMeta(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMetaResponseObject); ok {
 		if err := validResponse.VisitGetMetaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRoleGroups operation middleware
+func (sh *strictHandler) GetRoleGroups(w http.ResponseWriter, r *http.Request) {
+	var request GetRoleGroupsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRoleGroups(ctx, request.(GetRoleGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRoleGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRoleGroupsResponseObject); ok {
+		if err := validResponse.VisitGetRoleGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetRoleGroups operation middleware
+func (sh *strictHandler) SetRoleGroups(w http.ResponseWriter, r *http.Request) {
+	var request SetRoleGroupsRequestObject
+
+	var body SetRoleGroupsJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetRoleGroups(ctx, request.(SetRoleGroupsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetRoleGroups")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetRoleGroupsResponseObject); ok {
+		if err := validResponse.VisitSetRoleGroupsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
