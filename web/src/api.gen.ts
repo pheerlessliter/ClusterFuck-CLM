@@ -136,6 +136,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/certificates/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the certificate inventory, grouped by names
+         * @description Certificates for exactly the same names are one group: such as an ECDSA and an
+         *     RSA certificate that are served side by side, a renewal and what it replaced, or
+         *     one from another CA. A certificate without DNS names or addresses is a group by
+         *     itself. Each certificate keeps its own record. The filters choose certificates,
+         *     and a group shows if it has at least one of those. `limit` and `offset` count
+         *     groups. Sorting by `notAfter` leaves out replaced certificates if the group has others.
+         */
+        get: operations["listCertificateGroups"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/summary": {
         parameters: {
             query?: never;
@@ -1146,6 +1171,11 @@ export interface components {
             /** @description Shown once. Send it as a bearer token. */
             secret: string;
         };
+        /**
+         * @default notAfter
+         * @enum {string}
+         */
+        CertificateOrder: "notAfter" | "-notAfter" | "name" | "-firstSeen";
         /** @enum {string} */
         CertificateStatus: "valid" | "expiring" | "expired" | "revoked" | "replaced";
         Certificate: {
@@ -1177,8 +1207,41 @@ export interface components {
             } | null;
             /** @description Locations where it is being seen now */
             locationCount: number;
+            /** @description What knows this certificate now, those that see it live first */
+            sources: components["schemas"]["CertificateSource"][];
             /** Format: date-time */
             firstSeen: string;
+        };
+        CertificateSource: {
+            /**
+             * @description `hostnames` are the checks that this server makes, together. Each scanner and each integration is a source of its own
+             * @enum {string}
+             */
+            kind: "hostnames" | "scanner" | "integration" | "import" | "log";
+            /** @description Name of the scanner or integration. Empty for the others */
+            name: string;
+            /** @description True if it sees the certificate being served, or is a platform that says so. False if it only shows that the certificate exists */
+            live: boolean;
+            /** @description Locations where this source sees it now */
+            locationCount: number;
+            /** Format: date-time */
+            lastSeen: string;
+        };
+        CertificateGroup: {
+            /** @description Name of its first certificate */
+            name: string;
+            dnsNames: string[];
+            /** @description Those that match the filters. Replaced ones are last, and those seen at a location first */
+            certificates: components["schemas"]["Certificate"][];
+            /** @description Certificates for the same names that do not match the filters */
+            otherCount: number;
+        };
+        CertificateGroupPage: {
+            items: components["schemas"]["CertificateGroup"][];
+            /** @description Groups */
+            total: number;
+            /** @description Certificates in all those groups that match the filters */
+            certificateTotal: number;
         };
         CertificatePage: {
             items: components["schemas"]["Certificate"][];
@@ -1539,6 +1602,8 @@ export interface components {
             /** Format: date-time */
             revokedAt: string | null;
             sightings: components["schemas"]["Sighting"][];
+            /** @description Other certificates for exactly the same names, in the order of a group */
+            sameNames: components["schemas"]["Certificate"][];
             /** @description Whether you may change the owning team */
             canSetOwner: boolean;
             renewal: components["schemas"]["CertificateRenewal"];
@@ -1906,6 +1971,20 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Matches names, issuer, serial number or fingerprint */
+        CertificateQuery: string;
+        /**
+         * @description `replaced` means a newer certificate for the same names exists and this
+         *     one is not seen at any location. A certificate that is still being
+         *     served is never `replaced`, so a renewal that was not deployed stays
+         *     visible. `expiring` means the last third of its life, up to 30 days.
+         */
+        CertificateStatusIs: components["schemas"]["CertificateStatus"];
+        CertificateOwner: string;
+        CertificateUnowned: boolean;
+        /** @description Only certificates not currently seen at any location */
+        CertificateLocationUnknown: boolean;
+        CertificateSort: components["schemas"]["CertificateOrder"];
         Id: string;
         Limit: number;
         Offset: number;
@@ -2107,19 +2186,19 @@ export interface operations {
         parameters: {
             query?: {
                 /** @description Matches names, issuer, serial number or fingerprint */
-                q?: string;
+                q?: components["parameters"]["CertificateQuery"];
                 /**
                  * @description `replaced` means a newer certificate for the same names exists and this
                  *     one is not seen at any location. A certificate that is still being
                  *     served is never `replaced`, so a renewal that was not deployed stays
                  *     visible. `expiring` means the last third of its life, up to 30 days.
                  */
-                status?: "valid" | "expiring" | "expired" | "revoked" | "replaced";
-                ownerTeamId?: string;
-                unowned?: boolean;
+                status?: components["parameters"]["CertificateStatusIs"];
+                ownerTeamId?: components["parameters"]["CertificateOwner"];
+                unowned?: components["parameters"]["CertificateUnowned"];
                 /** @description Only certificates not currently seen at any location */
-                locationUnknown?: boolean;
-                sort?: "notAfter" | "-notAfter" | "name" | "-firstSeen";
+                locationUnknown?: components["parameters"]["CertificateLocationUnknown"];
+                sort?: components["parameters"]["CertificateSort"];
                 limit?: components["parameters"]["Limit"];
                 offset?: components["parameters"]["Offset"];
             };
@@ -2136,6 +2215,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CertificatePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCertificateGroups: {
+        parameters: {
+            query?: {
+                /** @description Matches names, issuer, serial number or fingerprint */
+                q?: components["parameters"]["CertificateQuery"];
+                /**
+                 * @description `replaced` means a newer certificate for the same names exists and this
+                 *     one is not seen at any location. A certificate that is still being
+                 *     served is never `replaced`, so a renewal that was not deployed stays
+                 *     visible. `expiring` means the last third of its life, up to 30 days.
+                 */
+                status?: components["parameters"]["CertificateStatusIs"];
+                ownerTeamId?: components["parameters"]["CertificateOwner"];
+                unowned?: components["parameters"]["CertificateUnowned"];
+                /** @description Only certificates not currently seen at any location */
+                locationUnknown?: components["parameters"]["CertificateLocationUnknown"];
+                sort?: components["parameters"]["CertificateSort"];
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateGroupPage"];
                 };
             };
             default: components["responses"]["Error"];

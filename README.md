@@ -60,6 +60,12 @@ and `data`, which holds the master key.
 - **One certificate is one record**, identified by its SHA-256 fingerprint. A
   scan and an import that find the same certificate add to that record. The one exception
   is a certificate that a platform only describes; see [Integrations](#integrations).
+- **Certificates for exactly the same names are shown together.** Cloudflare, for example,
+  serves an ECDSA and an RSA certificate side by side, and the public logs also have every
+  earlier renewal. Each keeps its own record, because they have different keys and can end or
+  be revoked separately. Replaced ones fold away. For each certificate you see how many
+  sources see it live: hostname checks, each scanner and each platform. A CA, an import or a
+  public log only shows that it exists.
 - **Hostname checks look at what is served.** Each connects like a browser,
   then asks for ECDSA and RSA certificates separately, and reports anything a
   browser would object to. A failed connection never marks a certificate as gone.
