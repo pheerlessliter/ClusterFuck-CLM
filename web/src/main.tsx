@@ -8,13 +8,14 @@ import { Hostnames, Platforms } from "./locations";
 import { Domains, Integrations } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
 import { ReplacementPage } from "./replacements";
-import { SignIn, signOut, useSession } from "./session";
+import { SignIn, signOut, useMeta, useSession } from "./session";
 import "./style.css";
 import { ErrorNote } from "./ui";
 import { Workflows } from "./workflows";
 
 function App() {
   const session = useSession();
+  const meta = useMeta();
   if (session.isPending) return null;
   if (session.error) {
     return (
@@ -64,6 +65,7 @@ function App() {
         <Route path="/account" element={<Account />} />
         <Route path="*" element={<main><p className="empty">There is nothing at this address.</p></main>} />
       </Routes>
+      {meta.data && <footer className="version">Version {meta.data.version}</footer>}
     </>
   );
 }
