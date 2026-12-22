@@ -26,6 +26,8 @@ type Kind struct {
 	Name        string
 	Description string
 	Fields      []Field
+	// Alerts means that Connect returns a Notifier.
+	Alerts bool
 	// Connect makes a client from complete settings. It does no network traffic.
 	Connect func(settings map[string]string) (any, error)
 }
@@ -53,6 +55,27 @@ type Domain struct {
 	Validated  bool
 	ValidUntil *time.Time
 	Method     string
+}
+
+// Message is one round of alerts. Its JSON is what the webhook sends.
+type Message struct {
+	Title     string   `json:"title"`
+	URL       string   `json:"url,omitempty"`
+	Alerts    []Alert  `json:"alerts"`
+	More      int      `json:"more"` // how many were left out
+	Fixed     []string `json:"fixed"`
+	MoreFixed int      `json:"moreFixed"`
+}
+
+type Alert struct {
+	Title  string `json:"title"`
+	Detail string `json:"detail"`
+	URL    string `json:"url,omitempty"`
+	Urgent bool   `json:"urgent"`
+}
+
+type Notifier interface {
+	Notify(ctx context.Context, m Message) error
 }
 
 // Zone is a public DNS zone that a system hosts.

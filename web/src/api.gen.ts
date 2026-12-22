@@ -800,6 +800,8 @@ export interface components {
             id: string;
             name: string;
             description: string;
+            /** @description True if it sends alerts, instead of bringing anything in */
+            alerts: boolean;
             fields: components["schemas"]["IntegrationField"][];
         };
         Integration: {

@@ -36,10 +36,12 @@ type Worker struct {
 	Kinds    []integrations.Kind
 	Secrets  *secrets.Box
 	Resolver dnshost.Resolver
-	Interval time.Duration // between checks of one location
-	Sync     time.Duration // between syncs of one integration
-	Parallel int
-	Poll     time.Duration
+	// PublicURL is the address people use, for links in alerts. It can be empty.
+	PublicURL string
+	Interval  time.Duration // between checks of one location
+	Sync      time.Duration // between syncs of one integration
+	Parallel  int
+	Poll      time.Duration
 }
 
 // Run works until ctx ends, then waits for running jobs to stop.
@@ -255,7 +257,8 @@ func (w *Worker) checkLocation(ctx context.Context, j job) error {
 		// A little jitter keeps a large import from being rechecked in one burst.
 		next := w.Interval + time.Duration(rand.Float64()*0.1*float64(w.Interval))
 		_, err = tx.Exec(ctx, `UPDATE locations SET last_checked_at = now(), problem = NULLIF($2, ''),
-			next_check_at = now() + $3::interval WHERE id = $1`, id, res.Problem, next)
+			problem_since = CASE WHEN $2 <> '' THEN COALESCE(problem_since, now()) END, unreachable = $4,
+			next_check_at = now() + $3::interval WHERE id = $1`, id, res.Problem, next, len(res.Certificates) == 0)
 		return err
 	})
 }
