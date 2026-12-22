@@ -270,10 +270,10 @@ func TestRequests(t *testing.T) {
 	var page api.CertificatePage
 	viewer.want(200, "GET", "/certificates?q=old.example", nil, &page)
 	path = "/certificates/" + page.Items[0].Id.String()
-	max.want(403, "PUT", path+"/automatic-renewal", obj{"automatic": true}, nil)
+	max.want(403, "PUT", path+"/workflow", obj{"workflowId": workflow(viewer, "Automatic, asks before going live").Id}, nil)
 	olly.want(204, "PUT", path+"/owner", obj{"teamId": other.Id}, nil)
-	mia.want(403, "PUT", path+"/automatic-renewal", obj{"automatic": true}, nil)
-	max.want(204, "PUT", path+"/automatic-renewal", obj{"automatic": true}, nil)
+	mia.want(403, "PUT", path+"/workflow", obj{"workflowId": workflow(viewer, "Automatic, asks before going live").Id}, nil)
+	max.want(204, "PUT", path+"/workflow", obj{"workflowId": workflow(viewer, "Automatic, asks before going live").Id}, nil)
 	until("automatic renewal", func() bool {
 		viewer.want(200, "GET", path, nil, &detail)
 		if r := detail.Renewal.Request; r != nil && r.Status == "failed" {

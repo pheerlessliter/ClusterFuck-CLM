@@ -40,8 +40,10 @@ func (i *identity) canGoLive(owner *uuid.UUID) bool {
 const requestQuery = `
 	SELECT r.id, m.names, r.renewal, r.status, r.detail, r.requester, r.decided_by, r.decision_note, i.name, CASE WHEN r.moves THEN r.profile_name ELSE m.profile_name END,
 	       m.key_type, r.private_key IS NOT NULL OR r.csr IS NULL AND NOT r.installs, r.created_at, r.finished_at, r.replaces_id, r.certificate_id,
-	       m.owner_team_id, t.name, r.requested_by, p.name || ': ' || d.name, r.replacement_id
-	FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id
+	       m.owner_team_id, t.name, r.requested_by, p.name || ': ' || d.name, r.replacement_id,
+	       f.name, r.installs, f.goes_live, r.decided_at IS NOT NULL OR EXISTS (SELECT 1 FROM replacements WHERE id = r.replacement_id AND decided_at IS NOT NULL),
+	       r.sent_at IS NOT NULL OR r.started_at IS NOT NULL OR r.change_id IS NOT NULL, r.accepted <> '', r.uploaded_at IS NOT NULL
+	FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id` + workflowOf + `
 		LEFT JOIN integrations i ON i.id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END LEFT JOIN teams t ON t.id = m.owner_team_id
 		LEFT JOIN deployments d ON d.id = r.deployment_id LEFT JOIN integrations p ON p.id = d.integration_id `
 
@@ -49,10 +51,14 @@ func requestScanner(id *identity) pgx.RowToFunc[CertificateRequest] {
 	return func(row pgx.CollectableRow) (r CertificateRequest, err error) {
 		var owner, requestedBy *uuid.UUID
 		var ownerName *string
+		var at progress
 		if err := row.Scan(&r.Id, &r.Names, &r.Renewal, &r.Status, &r.Detail, &r.Requester, &r.DecidedBy, &r.DecisionNote, &r.Integration, &r.Profile,
-			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy, &r.InstallsOn, &r.ReplacementId); err != nil {
+			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy, &r.InstallsOn, &r.ReplacementId,
+			&r.Workflow, &at.Installs, &at.GoesLive, &at.Approved, &at.Begun, &at.Accepted, &at.Uploaded); err != nil {
 			return r, err
 		}
+		at.Status, at.HasCertificate = string(r.Status), r.CertificateId != nil
+		r.Steps = at.steps()
 		if owner != nil {
 			r.Owner = &struct {
 				Id   uuid.UUID `json:"id"`
@@ -176,16 +182,12 @@ func (s *Server) RequestCertificate(ctx context.Context, r RequestCertificateReq
 	if err != nil {
 		return nil, err
 	}
-	automatic := in.Automatic != nil && *in.Automatic
 	keyType := certs.KeyTypes[0]
 	if in.KeyType != nil {
 		keyType = string(*in.KeyType)
 	}
 	var names []string
 	if csr != nil {
-		if automatic {
-			return nil, problem(http.StatusBadRequest, "invalid_request", "Automatic renewal makes its keys here, so it does not go with your own signing request")
-		}
 		names, keyType = csr.Names, csr.KeyType
 	} else {
 		if in.Names != nil {
@@ -218,11 +220,20 @@ func (s *Server) RequestCertificate(ctx context.Context, r RequestCertificateReq
 		if err != nil {
 			return "", nil, err
 		}
+		if in.WorkflowId != nil {
+			f, err := lockWorkflow(ctx, tx, *in.WorkflowId)
+			if err != nil {
+				return "", nil, err
+			}
+			if f.Automatic && csr != nil {
+				return "", nil, problem(http.StatusBadRequest, "invalid_request", "A workflow that starts by itself makes its keys here, so it does not go with your own signing request")
+			}
+		}
 		var managed uuid.UUID
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO managed_certificates (names, key_type, integration_id, profile, profile_name, fields, automatic, owner_team_id)
+			INSERT INTO managed_certificates (names, key_type, integration_id, profile, profile_name, fields, workflow_id, owner_team_id)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
-			names, keyType, in.IntegrationId, in.ProfileId, profiles[at].Name, fields, automatic, in.OwnerTeamId).Scan(&managed); err != nil {
+			names, keyType, in.IntegrationId, in.ProfileId, profiles[at].Name, fields, in.WorkflowId, in.OwnerTeamId).Scan(&managed); err != nil {
 			return "", nil, err
 		}
 		out, err = addRequest(ctx, tx, managed, false, true, csr, r.Params.IdempotencyKey)
@@ -286,34 +297,35 @@ func addRequest(ctx context.Context, tx pgx.Tx, managed uuid.UUID, renewal, appr
 
 // renewable is what is known about renewing one certificate.
 type renewable struct {
-	Name        string
-	DNSNames    []string
-	KeyType     string
-	Owner       *uuid.UUID
-	Managed     *uuid.UUID
-	Current     *uuid.UUID // the newest certificate with these names
-	Automatic   bool
-	Integration *uuid.UUID // the CA that can renew it
-	CAName      *string    // the CA that has it, even if it cannot
-	KeyStored   bool
-	InstallsOn  *string
-	GoesLive    bool
-	Waits       bool // it is not installed yet, and Current is still in use
+	Name         string
+	DNSNames     []string
+	KeyType      string
+	Owner        *uuid.UUID
+	Managed      *uuid.UUID
+	Current      *uuid.UUID // the newest certificate with these names
+	Workflow     uuid.UUID
+	Integration  *uuid.UUID // the CA that can renew it
+	CAName       *string    // the CA that has it, even if it cannot
+	KeyStored    bool
+	InstallsOn   *string
+	SecondPerson bool
+	AdminOnly    bool
+	Waits        bool // it is not installed yet, and Current is still in use
 }
 
 func getRenewable(ctx context.Context, q store.Querier, id uuid.UUID) (r renewable, err error) {
 	rows, err := q.Query(ctx, `
-		SELECT c.name, c.dns_names, c.key_type, c.owner_team_id, m.id, m.certificate_id, COALESCE(m.automatic, false),
+		SELECT c.name, c.dns_names, c.key_type, c.owner_team_id, m.id, m.certificate_id, f.id,
 			ca.id, (SELECT i.name FROM sightings s JOIN integrations i ON i.id = s.integration_id
 				WHERE s.certificate_id = c.id AND s.external_id IS NOT NULL ORDER BY i.settings ? $2 DESC LIMIT 1),
 			EXISTS (SELECT 1 FROM certificate_requests WHERE certificate_id = c.id AND private_key IS NOT NULL),
 			(SELECT i.name || ': ' || d.name FROM deployments d JOIN integrations i ON i.id = d.integration_id WHERE d.id = install_target(c.id)),
-			COALESCE(m.goes_live, false),
+			f.second_person, f.admin_only,
 			EXISTS (SELECT 1 FROM certificate_requests WHERE certificate_id = c.id AND installs AND status <> 'installed' AND replaces_id = m.certificate_id)
 		FROM certificates c
 		LEFT JOIN managed_certificates m ON m.id = COALESCE(
 			(SELECT id FROM managed_certificates WHERE certificate_id = c.id),
-			(SELECT managed_id FROM certificate_requests WHERE c.id IN (certificate_id, replaces_id) ORDER BY created_at DESC LIMIT 1))
+			(SELECT managed_id FROM certificate_requests WHERE c.id IN (certificate_id, replaces_id) ORDER BY created_at DESC LIMIT 1))`+workflowOf+`
 		LEFT JOIN LATERAL (
 			SELECT i.id FROM sightings s JOIN integrations i ON i.id = s.integration_id
 			WHERE s.certificate_id = c.id AND s.external_id IS NOT NULL AND i.enabled AND i.settings ->> $2 = $3
@@ -366,10 +378,12 @@ func (s *Server) renewal(ctx context.Context, id uuid.UUID) (out CertificateRene
 	if !newest && !r.Waits {
 		out.NewerId = r.Current
 	}
-	out.Automatic = r.Automatic && newest
-	out.InstallsOn, out.GoesLive = r.InstallsOn, r.GoesLive && newest
-	out.CanChange = me.canAutomate(r.Owner)
-	out.NeedsApproval = !me.in(r.Owner)
+	if out.Workflow, err = oneWorkflow(ctx, s.Store, r.Workflow); err != nil {
+		return out, err
+	}
+	out.InstallsOn = r.InstallsOn
+	out.CanChange = me.canAutomate(r.Owner) && (!r.AdminOnly || me.Role == Admin)
+	out.NeedsApproval = r.SecondPerson || !me.in(r.Owner)
 	out.KeyStored = r.KeyStored
 	out.CanGetKey = r.KeyStored && me.canGetKey(r.Owner)
 	if r.Managed == nil || !newest {
@@ -442,33 +456,11 @@ func (s *Server) RenewCertificate(ctx context.Context, r RenewCertificateRequest
 				return "", nil, problem(http.StatusBadRequest, "invalid_csr", "The names in the signing request are not the same as in the certificate")
 			}
 		}
-		own := identityFrom(ctx).in(cert.Owner)
-		out, err = addRequest(ctx, tx, managed, true, own, csr, nil)
-		return names[0], map[string]any{"needsApproval": !own, "ownKey": csr != nil}, err
+		approved := identityFrom(ctx).in(cert.Owner) && !cert.SecondPerson
+		out, err = addRequest(ctx, tx, managed, true, approved, csr, nil)
+		return names[0], map[string]any{"needsApproval": !approved, "ownKey": csr != nil}, err
 	})
 	return RenewCertificate201JSONResponse(out), err
-}
-
-func (s *Server) SetAutomaticRenewal(ctx context.Context, r SetAutomaticRenewalRequestObject) (SetAutomaticRenewalResponseObject, error) {
-	err := s.change(ctx, "certificate.automatic_renewal_changed", func(tx pgx.Tx) (string, map[string]any, error) {
-		cert, err := getRenewable(ctx, tx, r.Id)
-		if err != nil {
-			return "", nil, err
-		}
-		if !identityFrom(ctx).canAutomate(cert.Owner) {
-			return "", nil, problem(http.StatusForbidden, "not_owner", "Only the owning team or an admin can change this")
-		}
-		// It can always be turned off, even if it can no longer be renewed.
-		goesLive := r.Body.GoesLive != nil && *r.Body.GoesLive
-		if r.Body.Automatic || goesLive {
-			if cert, _, _, err = manage(ctx, tx, r.Id); err != nil {
-				return "", nil, err
-			}
-		}
-		_, err = tx.Exec(ctx, `UPDATE managed_certificates SET automatic = $2, goes_live = COALESCE($3, goes_live) WHERE certificate_id = $1`, r.Id, r.Body.Automatic, r.Body.GoesLive)
-		return cert.Name, map[string]any{"automatic": r.Body.Automatic, "goesLive": r.Body.GoesLive}, err
-	})
-	return SetAutomaticRenewal204Response{}, err
 }
 
 func (s *Server) DecideCertificateRequest(ctx context.Context, r DecideCertificateRequestRequestObject) (DecideCertificateRequestResponseObject, error) {

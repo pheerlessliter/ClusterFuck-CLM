@@ -116,6 +116,28 @@ func (w *Worker) ask(ctx context.Context, j job, r request, question string, yes
 	return w.step(ctx, j, r, "needs_go_ahead", question)
 }
 
+// inHours does what makes a certificate go live, or waits for the hours in which
+// that may happen. Those are read again each time, in case someone changes them.
+func (w *Worker) inHours(ctx context.Context, j job, r request, do func() error) error {
+	if r.LiveHours == nil {
+		return do()
+	}
+	next, err := r.LiveHours.Next(time.Now())
+	if err != nil {
+		return w.fail(ctx, j, r, "The hours for going live are not valid: "+err.Error())
+	}
+	wait := time.Until(next)
+	if wait <= 0 {
+		return do()
+	}
+	return w.finish(ctx, j, func(tx pgx.Tx) error {
+		// This is not the platform's delay, so the time it takes starts again.
+		_, err := tx.Exec(ctx, `UPDATE certificate_requests SET status = 'installing', detail = $2, step_at = now(), next_try_at = now() + $3::interval
+			WHERE id = $1`, r.ID, "It is ready, and goes live in the hours for that: "+r.LiveHours.String(), min(wait, maxWait))
+		return err
+	})
+}
+
 // prepare gets the signing request from the platform, which keeps the key.
 func (w *Worker) prepare(ctx context.Context, j job, r request) error {
 	s, i, ok, err := w.look(ctx, j, r)
@@ -269,6 +291,10 @@ func (w *Worker) install(ctx context.Context, j job, r request) error {
 		if i.Unguarded && (len(doubts) > 0 || !r.GoesLive) {
 			doubts = append(doubts, fmt.Sprintf(goesLiveAtOnce, s.Platform))
 		}
+		if i.Unguarded {
+			now := upload
+			upload = func() error { return w.inHours(ctx, j, r, now) }
+		}
 		if len(doubts) == 0 {
 			return upload()
 		}
@@ -276,6 +302,10 @@ func (w *Worker) install(ctx context.Context, j job, r request) error {
 	case integrations.InstallAsks:
 		accept := func() error {
 			return w.change(ctx, j, r, "The go-ahead could not be passed on", func(ctx context.Context) error { return s.Accept(ctx, s.Place, i) })
+		}
+		if i.Unguarded || i.Question == integrations.AskLive || i.Question == integrations.AskLiveWarning {
+			now := accept
+			accept = func() error { return w.inHours(ctx, j, r, now) }
 		}
 		// Anything on the test network is only known to be ours if we put it there.
 		if r.UploadedAt == nil && i.Question != integrations.AskBefore {

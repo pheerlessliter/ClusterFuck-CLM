@@ -35,6 +35,7 @@ type candidate struct {
 	KeyType  string
 	CA       *uuid.UUID // the CA that can renew it
 	Installs bool
+	Strict   bool // its workflow wants a second person
 	Names    []string
 	Skip     string // why it cannot be replaced
 }
@@ -44,7 +45,7 @@ type candidate struct {
 // CA does not need to know the current one.
 func candidates(ctx context.Context, q store.Querier, in ReplacementScope) ([]candidate, error) {
 	rows, err := q.Query(ctx, `
-		SELECT c.id, c.owner_team_id, c.owner_name, m.id, c.key_type, ca.id, target.id IS NOT NULL, c.name, c.dns_names,
+		SELECT c.id, c.owner_team_id, c.owner_name, m.id, c.key_type, ca.id, target.id IS NOT NULL, f.second_person, c.name, c.dns_names,
 			m.certificate_id IS NOT NULL AND m.certificate_id <> c.id,
 			EXISTS (SELECT 1 FROM certificate_requests r WHERE r.certificate_id = c.id AND r.installs AND r.status <> 'installed' AND r.replaces_id = m.certificate_id),
 			target.id IS NULL AND EXISTS (SELECT 1 FROM certificates n WHERE md5(n.name_key) = md5(c.name_key) AND n.id <> c.id
@@ -52,7 +53,7 @@ func candidates(ctx context.Context, q store.Querier, in ReplacementScope) ([]ca
 		FROM certificate_inventory c
 		LEFT JOIN managed_certificates m ON m.id = COALESCE(
 			(SELECT id FROM managed_certificates WHERE certificate_id = c.id),
-			(SELECT managed_id FROM certificate_requests WHERE c.id IN (certificate_id, replaces_id) ORDER BY created_at DESC LIMIT 1))
+			(SELECT managed_id FROM certificate_requests WHERE c.id IN (certificate_id, replaces_id) ORDER BY created_at DESC LIMIT 1))`+workflowOf+`
 		LEFT JOIN LATERAL (
 			SELECT i.id FROM sightings s JOIN integrations i ON i.id = s.integration_id
 			WHERE s.certificate_id = c.id AND s.external_id IS NOT NULL AND i.enabled AND i.settings ->> $4 = $5
@@ -69,7 +70,7 @@ func candidates(ctx context.Context, q store.Querier, in ReplacementScope) ([]ca
 	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (c candidate, err error) {
 		var r renewable
 		var moved, waits, newer bool
-		if err := row.Scan(&c.ID, &c.Owner, &c.Team, &c.Managed, &c.KeyType, &c.CA, &c.Installs, &r.Name, &r.DNSNames, &moved, &waits, &newer); err != nil {
+		if err := row.Scan(&c.ID, &c.Owner, &c.Team, &c.Managed, &c.KeyType, &c.CA, &c.Installs, &c.Strict, &r.Name, &r.DNSNames, &moved, &waits, &newer); err != nil {
 			return c, err
 		}
 		names, bad := r.names()
@@ -109,7 +110,7 @@ func summarize(all []candidate, me *identity) ReplacementPreview {
 		if c.Team != nil && !slices.Contains(out.Teams, *c.Team) {
 			out.Teams = append(out.Teams, *c.Team)
 		}
-		out.NeedsApproval = out.NeedsApproval || !me.in(c.Owner)
+		out.NeedsApproval = out.NeedsApproval || c.Strict || !me.in(c.Owner)
 	}
 	slices.Sort(out.Teams)
 	return out
