@@ -22,6 +22,7 @@ const (
 	CertificateStatusExpired  CertificateStatus = "expired"
 	CertificateStatusExpiring CertificateStatus = "expiring"
 	CertificateStatusReplaced CertificateStatus = "replaced"
+	CertificateStatusRevoked  CertificateStatus = "revoked"
 	CertificateStatusValid    CertificateStatus = "valid"
 )
 
@@ -34,7 +35,33 @@ func (e CertificateStatus) Valid() bool {
 		return true
 	case CertificateStatusReplaced:
 		return true
+	case CertificateStatusRevoked:
+		return true
 	case CertificateStatusValid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DomainStatus.
+const (
+	DomainStatusExpired  DomainStatus = "expired"
+	DomainStatusExpiring DomainStatus = "expiring"
+	DomainStatusPending  DomainStatus = "pending"
+	DomainStatusValid    DomainStatus = "valid"
+)
+
+// Valid indicates whether the value is a known member of the DomainStatus enum.
+func (e DomainStatus) Valid() bool {
+	switch e {
+	case DomainStatusExpired:
+		return true
+	case DomainStatusExpiring:
+		return true
+	case DomainStatusPending:
+		return true
+	case DomainStatusValid:
 		return true
 	default:
 		return false
@@ -67,19 +94,19 @@ func (e JobStatus) Valid() bool {
 
 // Defines values for LocationStatus.
 const (
-	Ok      LocationStatus = "ok"
-	Pending LocationStatus = "pending"
-	Problem LocationStatus = "problem"
+	LocationStatusOk      LocationStatus = "ok"
+	LocationStatusPending LocationStatus = "pending"
+	LocationStatusProblem LocationStatus = "problem"
 )
 
 // Valid indicates whether the value is a known member of the LocationStatus enum.
 func (e LocationStatus) Valid() bool {
 	switch e {
-	case Ok:
+	case LocationStatusOk:
 		return true
-	case Pending:
+	case LocationStatusPending:
 		return true
-	case Problem:
+	case LocationStatusProblem:
 		return true
 	default:
 		return false
@@ -112,16 +139,19 @@ func (e Role) Valid() bool {
 
 // Defines values for SightingSource.
 const (
-	Import SightingSource = "import"
-	Scan   SightingSource = "scan"
+	SightingSourceImport      SightingSource = "import"
+	SightingSourceIntegration SightingSource = "integration"
+	SightingSourceScan        SightingSource = "scan"
 )
 
 // Valid indicates whether the value is a known member of the SightingSource enum.
 func (e SightingSource) Valid() bool {
 	switch e {
-	case Import:
+	case SightingSourceImport:
 		return true
-	case Scan:
+	case SightingSourceIntegration:
+		return true
+	case SightingSourceScan:
 		return true
 	default:
 		return false
@@ -133,6 +163,7 @@ const (
 	ListCertificatesParamsStatusExpired  ListCertificatesParamsStatus = "expired"
 	ListCertificatesParamsStatusExpiring ListCertificatesParamsStatus = "expiring"
 	ListCertificatesParamsStatusReplaced ListCertificatesParamsStatus = "replaced"
+	ListCertificatesParamsStatusRevoked  ListCertificatesParamsStatus = "revoked"
 	ListCertificatesParamsStatusValid    ListCertificatesParamsStatus = "valid"
 )
 
@@ -144,6 +175,8 @@ func (e ListCertificatesParamsStatus) Valid() bool {
 	case ListCertificatesParamsStatusExpiring:
 		return true
 	case ListCertificatesParamsStatusReplaced:
+		return true
+	case ListCertificatesParamsStatusRevoked:
 		return true
 	case ListCertificatesParamsStatusValid:
 		return true
@@ -170,6 +203,30 @@ func (e ListCertificatesParamsSort) Valid() bool {
 	case ListCertificatesParamsSortName:
 		return true
 	case ListCertificatesParamsSortNotAfter:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListDomainsParamsStatus.
+const (
+	ListDomainsParamsStatusExpired  ListDomainsParamsStatus = "expired"
+	ListDomainsParamsStatusExpiring ListDomainsParamsStatus = "expiring"
+	ListDomainsParamsStatusPending  ListDomainsParamsStatus = "pending"
+	ListDomainsParamsStatusValid    ListDomainsParamsStatus = "valid"
+)
+
+// Valid indicates whether the value is a known member of the ListDomainsParamsStatus enum.
+func (e ListDomainsParamsStatus) Valid() bool {
+	switch e {
+	case ListDomainsParamsStatusExpired:
+		return true
+	case ListDomainsParamsStatusExpiring:
+		return true
+	case ListDomainsParamsStatusPending:
+		return true
+	case ListDomainsParamsStatusValid:
 		return true
 	default:
 		return false
@@ -243,6 +300,7 @@ type CertificateDetail struct {
 	CanSetOwner        bool        `json:"canSetOwner"`
 	Certificate        Certificate `json:"certificate"`
 	Pem                string      `json:"pem"`
+	RevokedAt          *time.Time  `json:"revokedAt"`
 	Sightings          []Sighting  `json:"sightings"`
 	SignatureAlgorithm string      `json:"signatureAlgorithm"`
 	Subject            string      `json:"subject"`
@@ -264,8 +322,32 @@ type CertificateSummary struct {
 	LocationProblems int `json:"locationProblems"`
 	LocationUnknown  int `json:"locationUnknown"`
 	Locations        int `json:"locations"`
-	Total            int `json:"total"`
-	Unowned          int `json:"unowned"`
+
+	// Revoked Leaves out revoked certificates that have been replaced
+	Revoked int `json:"revoked"`
+	Total   int `json:"total"`
+	Unowned int `json:"unowned"`
+}
+
+// Domain defines model for Domain.
+type Domain struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Integration Name of the integration whose CA validates it
+	Integration string       `json:"integration"`
+	Method      string       `json:"method"`
+	Name        string       `json:"name"`
+	Status      DomainStatus `json:"status"`
+	ValidUntil  *time.Time   `json:"validUntil"`
+}
+
+// DomainStatus defines model for Domain.Status.
+type DomainStatus string
+
+// DomainPage defines model for DomainPage.
+type DomainPage struct {
+	Items []Domain `json:"items"`
+	Total int      `json:"total"`
 }
 
 // Error defines model for Error.
@@ -281,6 +363,44 @@ type ImportResult struct {
 	AlreadyKnown   int                  `json:"alreadyKnown"`
 	CertificateIds []openapi_types.UUID `json:"certificateIds"`
 }
+
+// Integration defines model for Integration.
+type Integration struct {
+	CertificateCount int                 `json:"certificateCount"`
+	DomainCount      int                 `json:"domainCount"`
+	Enabled          bool                `json:"enabled"`
+	Id               openapi_types.UUID  `json:"id"`
+	Kind             string              `json:"kind"`
+	LastSuccessAt    *time.Time          `json:"lastSuccessAt"`
+	LastSyncAt       *time.Time          `json:"lastSyncAt"`
+	Name             string              `json:"name"`
+	Problem          *string             `json:"problem"`
+	Settings         IntegrationSettings `json:"settings"`
+	Syncing          bool                `json:"syncing"`
+}
+
+// IntegrationField defines model for IntegrationField.
+type IntegrationField struct {
+	Help     string `json:"help"`
+	Label    string `json:"label"`
+	Name     string `json:"name"`
+	Optional bool   `json:"optional"`
+
+	// Options If not empty, the only values allowed
+	Options []string `json:"options"`
+	Secret  bool     `json:"secret"`
+}
+
+// IntegrationKind defines model for IntegrationKind.
+type IntegrationKind struct {
+	Description string             `json:"description"`
+	Fields      []IntegrationField `json:"fields"`
+	Id          string             `json:"id"`
+	Name        string             `json:"name"`
+}
+
+// IntegrationSettings defines model for IntegrationSettings.
+type IntegrationSettings map[string]string
 
 // Job defines model for Job.
 type Job struct {
@@ -359,7 +479,10 @@ type Sighting struct {
 	// Current False once a later check no longer finds it there
 	Current   bool      `json:"current"`
 	FirstSeen time.Time `json:"firstSeen"`
-	LastSeen  time.Time `json:"lastSeen"`
+
+	// Integration Name of the integration that reported it
+	Integration *string   `json:"integration"`
+	LastSeen    time.Time `json:"lastSeen"`
 
 	// Location Example: www.example.com:443
 	Location   *string             `json:"location"`
@@ -457,6 +580,31 @@ type SetCertificateOwnerJSONBody struct {
 	TeamId *openapi_types.UUID `json:"teamId"`
 }
 
+// ListDomainsParams defines parameters for ListDomains.
+type ListDomainsParams struct {
+	Q      *string                  `form:"q,omitempty" json:"q,omitempty"`
+	Status *ListDomainsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *Limit                   `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset                  `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListDomainsParamsStatus defines parameters for ListDomains.
+type ListDomainsParamsStatus string
+
+// CreateIntegrationJSONBody defines body for CreateIntegration for application/json ContentType.
+type CreateIntegrationJSONBody struct {
+	Kind     string              `json:"kind"`
+	Name     Name                `json:"name"`
+	Settings IntegrationSettings `json:"settings"`
+}
+
+// UpdateIntegrationJSONBody defines body for UpdateIntegration for application/json ContentType.
+type UpdateIntegrationJSONBody struct {
+	Enabled  bool                `json:"enabled"`
+	Name     Name                `json:"name"`
+	Settings IntegrationSettings `json:"settings"`
+}
+
 // ListLocationsParams defines parameters for ListLocations.
 type ListLocationsParams struct {
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
@@ -513,6 +661,12 @@ type ImportCertificatesJSONRequestBody ImportCertificatesJSONBody
 // SetCertificateOwnerJSONRequestBody defines body for SetCertificateOwner for application/json ContentType.
 type SetCertificateOwnerJSONRequestBody SetCertificateOwnerJSONBody
 
+// CreateIntegrationJSONRequestBody defines body for CreateIntegration for application/json ContentType.
+type CreateIntegrationJSONRequestBody CreateIntegrationJSONBody
+
+// UpdateIntegrationJSONRequestBody defines body for UpdateIntegration for application/json ContentType.
+type UpdateIntegrationJSONRequestBody UpdateIntegrationJSONBody
+
 // AddLocationsJSONRequestBody defines body for AddLocations for application/json ContentType.
 type AddLocationsJSONRequestBody AddLocationsJSONBody
 
@@ -557,6 +711,27 @@ type ServerInterface interface {
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(w http.ResponseWriter, r *http.Request, id Id)
+	// ListDomains List domain validations, soonest to end first
+	// (GET /domains)
+	ListDomains(w http.ResponseWriter, r *http.Request, params ListDomainsParams)
+	// ListIntegrationKinds Systems that can be connected, and the settings each needs
+	// (GET /integration-kinds)
+	ListIntegrationKinds(w http.ResponseWriter, r *http.Request)
+	// ListIntegrations List integrations
+	// (GET /integrations)
+	ListIntegrations(w http.ResponseWriter, r *http.Request)
+	// CreateIntegration Connect a system
+	// (POST /integrations)
+	CreateIntegration(w http.ResponseWriter, r *http.Request)
+	// DeleteIntegration Disconnect a system
+	// (DELETE /integrations/{id})
+	DeleteIntegration(w http.ResponseWriter, r *http.Request, id Id)
+	// UpdateIntegration Change an integration
+	// (PUT /integrations/{id})
+	UpdateIntegration(w http.ResponseWriter, r *http.Request, id Id)
+	// SyncIntegration Sync an integration now
+	// (POST /integrations/{id}/sync)
+	SyncIntegration(w http.ResponseWriter, r *http.Request, id Id)
 	// GetJob Progress of a background job
 	// (GET /jobs/{id})
 	GetJob(w http.ResponseWriter, r *http.Request, id Id)
@@ -869,6 +1044,198 @@ func (siw *ServerInterfaceWrapper) SetCertificateOwner(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetCertificateOwner(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDomains operation middleware
+func (siw *ServerInterfaceWrapper) ListDomains(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDomainsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDomains(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIntegrationKinds operation middleware
+func (siw *ServerInterfaceWrapper) ListIntegrationKinds(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIntegrationKinds(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIntegrations operation middleware
+func (siw *ServerInterfaceWrapper) ListIntegrations(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIntegrations(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIntegration operation middleware
+func (siw *ServerInterfaceWrapper) CreateIntegration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIntegration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteIntegration operation middleware
+func (siw *ServerInterfaceWrapper) DeleteIntegration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteIntegration(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateIntegration operation middleware
+func (siw *ServerInterfaceWrapper) UpdateIntegration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateIntegration(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SyncIntegration operation middleware
+func (siw *ServerInterfaceWrapper) SyncIntegration(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SyncIntegration(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1437,6 +1804,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations", wrapper.AddLocations)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/locations/{id}", wrapper.DeleteLocation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations/{id}/check", wrapper.CheckLocation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/domains", wrapper.ListDomains)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integration-kinds", wrapper.ListIntegrationKinds)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integrations", wrapper.ListIntegrations)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/integrations", wrapper.CreateIntegration)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/integrations/{id}", wrapper.DeleteIntegration)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/integrations/{id}", wrapper.UpdateIntegration)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/integrations/{id}/sync", wrapper.SyncIntegration)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}", wrapper.GetJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams", wrapper.ListTeams)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams", wrapper.CreateTeam)
@@ -1669,6 +2043,272 @@ type SetCertificateOwnerdefaultJSONResponse struct {
 }
 
 func (response SetCertificateOwnerdefaultJSONResponse) VisitSetCertificateOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDomainsRequestObject struct {
+	Params ListDomainsParams
+}
+
+type ListDomainsResponseObject interface {
+	VisitListDomainsResponse(w http.ResponseWriter) error
+}
+
+type ListDomains200JSONResponse DomainPage
+
+func (response ListDomains200JSONResponse) VisitListDomainsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDomainsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDomainsdefaultJSONResponse) VisitListDomainsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationKindsRequestObject struct {
+}
+
+type ListIntegrationKindsResponseObject interface {
+	VisitListIntegrationKindsResponse(w http.ResponseWriter) error
+}
+
+type ListIntegrationKinds200JSONResponse []IntegrationKind
+
+func (response ListIntegrationKinds200JSONResponse) VisitListIntegrationKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationKindsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListIntegrationKindsdefaultJSONResponse) VisitListIntegrationKindsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationsRequestObject struct {
+}
+
+type ListIntegrationsResponseObject interface {
+	VisitListIntegrationsResponse(w http.ResponseWriter) error
+}
+
+type ListIntegrations200JSONResponse []Integration
+
+func (response ListIntegrations200JSONResponse) VisitListIntegrationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIntegrationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListIntegrationsdefaultJSONResponse) VisitListIntegrationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIntegrationRequestObject struct {
+	Body *CreateIntegrationJSONRequestBody
+}
+
+type CreateIntegrationResponseObject interface {
+	VisitCreateIntegrationResponse(w http.ResponseWriter) error
+}
+
+type CreateIntegration201JSONResponse Integration
+
+func (response CreateIntegration201JSONResponse) VisitCreateIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIntegrationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIntegrationdefaultJSONResponse) VisitCreateIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteIntegrationRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type DeleteIntegrationResponseObject interface {
+	VisitDeleteIntegrationResponse(w http.ResponseWriter) error
+}
+
+type DeleteIntegration204Response struct {
+}
+
+func (response DeleteIntegration204Response) VisitDeleteIntegrationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteIntegrationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteIntegrationdefaultJSONResponse) VisitDeleteIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateIntegrationRequestObject struct {
+	Id   Id `json:"id"`
+	Body *UpdateIntegrationJSONRequestBody
+}
+
+type UpdateIntegrationResponseObject interface {
+	VisitUpdateIntegrationResponse(w http.ResponseWriter) error
+}
+
+type UpdateIntegration200JSONResponse Integration
+
+func (response UpdateIntegration200JSONResponse) VisitUpdateIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateIntegrationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateIntegrationdefaultJSONResponse) VisitUpdateIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncIntegrationRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type SyncIntegrationResponseObject interface {
+	VisitSyncIntegrationResponse(w http.ResponseWriter) error
+}
+
+type SyncIntegration202JSONResponse Job
+
+func (response SyncIntegration202JSONResponse) VisitSyncIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SyncIntegrationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SyncIntegrationdefaultJSONResponse) VisitSyncIntegrationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2459,6 +3099,27 @@ type StrictServerInterface interface {
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(ctx context.Context, request SetCertificateOwnerRequestObject) (SetCertificateOwnerResponseObject, error)
+	// ListDomains List domain validations, soonest to end first
+	// (GET /domains)
+	ListDomains(ctx context.Context, request ListDomainsRequestObject) (ListDomainsResponseObject, error)
+	// ListIntegrationKinds Systems that can be connected, and the settings each needs
+	// (GET /integration-kinds)
+	ListIntegrationKinds(ctx context.Context, request ListIntegrationKindsRequestObject) (ListIntegrationKindsResponseObject, error)
+	// ListIntegrations List integrations
+	// (GET /integrations)
+	ListIntegrations(ctx context.Context, request ListIntegrationsRequestObject) (ListIntegrationsResponseObject, error)
+	// CreateIntegration Connect a system
+	// (POST /integrations)
+	CreateIntegration(ctx context.Context, request CreateIntegrationRequestObject) (CreateIntegrationResponseObject, error)
+	// DeleteIntegration Disconnect a system
+	// (DELETE /integrations/{id})
+	DeleteIntegration(ctx context.Context, request DeleteIntegrationRequestObject) (DeleteIntegrationResponseObject, error)
+	// UpdateIntegration Change an integration
+	// (PUT /integrations/{id})
+	UpdateIntegration(ctx context.Context, request UpdateIntegrationRequestObject) (UpdateIntegrationResponseObject, error)
+	// SyncIntegration Sync an integration now
+	// (POST /integrations/{id}/sync)
+	SyncIntegration(ctx context.Context, request SyncIntegrationRequestObject) (SyncIntegrationResponseObject, error)
 	// GetJob Progress of a background job
 	// (GET /jobs/{id})
 	GetJob(ctx context.Context, request GetJobRequestObject) (GetJobResponseObject, error)
@@ -2722,6 +3383,196 @@ func (sh *strictHandler) SetCertificateOwner(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetCertificateOwnerResponseObject); ok {
 		if err := validResponse.VisitSetCertificateOwnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDomains operation middleware
+func (sh *strictHandler) ListDomains(w http.ResponseWriter, r *http.Request, params ListDomainsParams) {
+	var request ListDomainsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDomains(ctx, request.(ListDomainsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDomains")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDomainsResponseObject); ok {
+		if err := validResponse.VisitListDomainsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIntegrationKinds operation middleware
+func (sh *strictHandler) ListIntegrationKinds(w http.ResponseWriter, r *http.Request) {
+	var request ListIntegrationKindsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIntegrationKinds(ctx, request.(ListIntegrationKindsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIntegrationKinds")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIntegrationKindsResponseObject); ok {
+		if err := validResponse.VisitListIntegrationKindsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIntegrations operation middleware
+func (sh *strictHandler) ListIntegrations(w http.ResponseWriter, r *http.Request) {
+	var request ListIntegrationsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIntegrations(ctx, request.(ListIntegrationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIntegrations")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIntegrationsResponseObject); ok {
+		if err := validResponse.VisitListIntegrationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIntegration operation middleware
+func (sh *strictHandler) CreateIntegration(w http.ResponseWriter, r *http.Request) {
+	var request CreateIntegrationRequestObject
+
+	var body CreateIntegrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIntegration(ctx, request.(CreateIntegrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIntegration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIntegrationResponseObject); ok {
+		if err := validResponse.VisitCreateIntegrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteIntegration operation middleware
+func (sh *strictHandler) DeleteIntegration(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DeleteIntegrationRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteIntegration(ctx, request.(DeleteIntegrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteIntegration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteIntegrationResponseObject); ok {
+		if err := validResponse.VisitDeleteIntegrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateIntegration operation middleware
+func (sh *strictHandler) UpdateIntegration(w http.ResponseWriter, r *http.Request, id Id) {
+	var request UpdateIntegrationRequestObject
+
+	request.Id = id
+
+	var body UpdateIntegrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateIntegration(ctx, request.(UpdateIntegrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateIntegration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateIntegrationResponseObject); ok {
+		if err := validResponse.VisitUpdateIntegrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SyncIntegration operation middleware
+func (sh *strictHandler) SyncIntegration(w http.ResponseWriter, r *http.Request, id Id) {
+	var request SyncIntegrationRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SyncIntegration(ctx, request.(SyncIntegrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SyncIntegration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SyncIntegrationResponseObject); ok {
+		if err := validResponse.VisitSyncIntegrationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

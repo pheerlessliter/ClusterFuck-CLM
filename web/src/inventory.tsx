@@ -6,7 +6,7 @@ import { useMe } from "./session";
 import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager } from "./ui";
 
 const limit = 50;
-const statusLabel = { valid: "Valid", expiring: "Expiring", expired: "Expired", replaced: "Replaced" };
+const statusLabel = { valid: "Valid", expiring: "Expiring", expired: "Expired", revoked: "Revoked", replaced: "Replaced" };
 type Status = keyof typeof statusLabel;
 const sorts = {
   notAfter: "Expiring soonest",
@@ -66,6 +66,7 @@ export function Inventory() {
     { label: "All", n: count?.total, on: !status && !query.unowned && !query.locationUnknown, go: {} },
     { label: "Expired", n: count?.expired, on: status === "expired", go: { status: "expired" }, tone: "expired" },
     { label: "Expiring", n: count?.expiring, on: status === "expiring", go: { status: "expiring" }, tone: "expiring" },
+    { label: "Revoked", n: count?.revoked, on: status === "revoked", go: { status: "revoked" }, tone: "expired" },
     { label: "Location unknown", n: count?.locationUnknown, on: !!query.locationUnknown, go: { unlocated: "1" } },
     { label: "No owner", n: count?.unowned, on: !!query.unowned, go: { unowned: "1" } },
   ];
@@ -129,8 +130,8 @@ export function Inventory() {
             "No certificates match."
           ) : (
             <>
-              Nothing here yet. Import certificates you already have, or <Link to="/hostnames">add hostnames</Link> to
-              find the ones being served.
+              Nothing here yet. <Link to="/integrations">Connect a CA</Link>, import certificates you already have, or{" "}
+              <Link to="/hostnames">add hostnames</Link> to find the ones being served.
             </>
           )}
         </p>
@@ -158,8 +159,8 @@ export function Inventory() {
                 </td>
                 <td data-label="Expires">
                   <span className={`status ${c.status}`}>
-                    {c.status === "valid" ? "" : `${statusLabel[c.status]}: `}
-                    {fromNow(c.notAfter)}
+                    {c.status === "valid" ? "" : statusLabel[c.status]}
+                    {c.status !== "revoked" && `${c.status === "valid" ? "" : ": "}${fromNow(c.notAfter)}`}
                   </span>
                   <Life from={c.notBefore} to={c.notAfter} status={c.status} />
                   <small>{formatDate(c.notAfter)}</small>
@@ -255,6 +256,7 @@ export function CertificatePage() {
   const now = sightings.filter((s) => s.current && s.location);
   const before = sightings.filter((s) => !s.current && s.location);
   const imported = sightings.find((s) => s.source === "import");
+  const reported = sightings.filter((s) => s.integration);
   const download = `data:application/x-pem-file,${encodeURIComponent(detail.data.pem)}`;
   return (
     <main>
@@ -270,7 +272,7 @@ export function CertificatePage() {
       <div className="headline">
         <span className={`status ${c.status}`}>
           {statusLabel[c.status]}
-          {c.status !== "replaced" && `, ${c.status === "expired" ? "ended" : "ends"} ${fromNow(c.notAfter)}`}
+          {c.status !== "replaced" && c.status !== "revoked" && `, ${c.status === "expired" ? "ended" : "ends"} ${fromNow(c.notAfter)}`}
         </span>
         <Life from={c.notBefore} to={c.notAfter} status={c.status} />
         <small>
@@ -293,6 +295,11 @@ export function CertificatePage() {
               <SightingList items={before} />
             </>
           )}
+          {reported.map((s) => (
+            <p key={s.integration} className="muted">
+              Listed in {s.integration}, last seen there {fromNow(s.lastSeen)}
+            </p>
+          ))}
           {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
         </section>
         <section>
@@ -304,6 +311,12 @@ export function CertificatePage() {
             </dd>
             <dt>Names</dt>
             <dd>{c.dnsNames.length ? c.dnsNames.map((n) => <div key={n}>{n}</div>) : "None"}</dd>
+            {detail.data.revokedAt && (
+              <>
+                <dt>Revoked</dt>
+                <dd>{formatTime(detail.data.revokedAt)}</dd>
+              </>
+            )}
             <dt>Issuer</dt>
             <dd>{c.issuer}</dd>
             <dt>Subject</dt>

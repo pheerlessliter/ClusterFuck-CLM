@@ -1,0 +1,223 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/testcert"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/worker"
+)
+
+// fakeCA is an integration whose contents a test can change.
+type fakeCA struct {
+	mu      sync.Mutex
+	certs   map[string]*x509.Certificate
+	revoked map[string]bool
+	domains []integrations.Domain
+}
+
+func (f *fakeCA) set(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
+
+func (f *fakeCA) kind() integrations.Kind {
+	return integrations.Kind{
+		ID: "fake", Name: "Fake CA",
+		Fields: []integrations.Field{
+			{Name: "region", Label: "Region", Options: []string{"us", "eu"}},
+			{Name: "key", Label: "Key", Secret: true},
+		},
+		Connect: func(s map[string]string) (any, error) { return fakeClient{f, s["key"]}, nil },
+	}
+}
+
+type fakeClient struct {
+	*fakeCA
+	key string
+}
+
+func (f fakeClient) Certificates(_ context.Context, known map[string]integrations.Known, save func(integrations.Certificate) error) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.key != "right" {
+		return 0, errors.New("wrong key")
+	}
+	for id, cert := range f.certs {
+		c := integrations.Certificate{ExternalID: id}
+		before, have := known[id]
+		if !have || f.revoked[id] && !before.Revoked {
+			c.X509 = cert
+		}
+		if f.revoked[id] {
+			now := time.Now()
+			c.RevokedAt = &now
+		}
+		if err := save(c); err != nil {
+			return 0, err
+		}
+	}
+	return 0, nil
+}
+
+func (f fakeClient) Domains(context.Context) ([]integrations.Domain, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.domains, nil
+}
+
+func TestIntegrations(t *testing.T) {
+	f := setup(t)
+	admin := f.signIn("admin", password)
+	operator, _ := f.user(admin, "olly", "operator")
+	viewer, _ := f.user(admin, "vera", "viewer")
+
+	ca := testcert.NewCA(t)
+	one := ca.Issue(t, testcert.Options{Names: []string{"one.example"}})
+	two := ca.Issue(t, testcert.Options{Names: []string{"two.example"}})
+	soon, later := time.Now().Add(10*24*time.Hour), time.Now().Add(90*24*time.Hour)
+	f.fake.set(func() {
+		f.fake.certs = map[string]*x509.Certificate{"1": one.Leaf, "2": two.Leaf}
+		f.fake.revoked = map[string]bool{}
+		f.fake.domains = []integrations.Domain{
+			{ExternalID: "a", Name: "one.example", Validated: true, ValidUntil: &later, Method: "DNS record"},
+			{ExternalID: "b", Name: "two.example", Validated: true, ValidUntil: &soon, Method: "DNS record"},
+			{ExternalID: "c", Name: "three.example", Method: "DNS record"},
+		}
+	})
+
+	// Already imported by hand: it must not be counted twice.
+	admin.want(200, "POST", "/certificates/import", obj{"pem": testcert.PEM(one)}, nil)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&worker.Worker{Store: f.store, Kinds: f.kinds, Secrets: f.secrets, Scanner: &scan.Scanner{},
+			Interval: time.Hour, Sync: time.Hour, Parallel: 2, Poll: 20 * time.Millisecond}).Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	settings := obj{"region": "eu", "key": "wrong"}
+	operator.want(403, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": settings}, nil)
+	admin.want(400, "POST", "/integrations", obj{"kind": "nope", "name": "CA", "settings": settings}, nil)
+	admin.want(400, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": obj{"region": "eu"}}, nil)
+	admin.want(400, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": obj{"region": "mars", "key": "x"}}, nil)
+	admin.want(400, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": obj{"key": "x", "typo": "x"}}, nil)
+	var made api.Integration
+	admin.want(201, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": settings}, &made)
+	admin.want(409, "POST", "/integrations", obj{"kind": "fake", "name": "ca", "settings": settings}, nil)
+	path := "/integrations/" + made.Id.String()
+
+	settled := func() api.Integration {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			var all []api.Integration
+			viewer.want(200, "GET", "/integrations", nil, &all)
+			if !all[0].Syncing {
+				return all[0]
+			}
+		}
+		t.Fatal("the sync did not finish")
+		panic("unreachable")
+	}
+	got := settled()
+	if got.Problem == nil || !strings.Contains(*got.Problem, "wrong key") || got.LastSuccessAt != nil || got.DomainCount != 3 {
+		t.Fatalf("after a wrong key: %+v", got)
+	}
+
+	admin.want(200, "PUT", path, obj{"name": "CA", "enabled": true, "settings": obj{"region": "eu", "key": "right"}}, nil)
+	if got = settled(); got.Problem != nil || got.LastSuccessAt == nil || got.CertificateCount != 2 {
+		t.Fatalf("after the right key: %+v", got)
+	}
+	if _, leaked := got.Settings["key"]; leaked || got.Settings["region"] != "eu" {
+		t.Fatalf("settings: %v", got.Settings)
+	}
+	var sum api.CertificateSummary
+	viewer.want(200, "GET", "/certificates/summary", nil, &sum)
+	if sum.Total != 2 || sum.Revoked != 0 || sum.LocationUnknown != 2 {
+		t.Fatalf("got %+v", sum)
+	}
+
+	var domains api.DomainPage
+	viewer.want(200, "GET", "/domains", nil, &domains)
+	if domains.Total != 3 || domains.Items[0].Status != "expiring" || domains.Items[1].Status != "valid" || domains.Items[2].Status != "pending" {
+		t.Fatalf("got %+v", domains)
+	}
+	viewer.want(200, "GET", "/domains?q=TWO&status=expiring", nil, &domains)
+	if domains.Total != 1 || domains.Items[0].Integration != "CA" {
+		t.Fatalf("got %+v", domains)
+	}
+
+	// A blank secret keeps the stored one. A later revocation and a removed
+	// domain are both picked up.
+	f.fake.set(func() {
+		f.fake.revoked["2"] = true
+		f.fake.domains = f.fake.domains[:1]
+	})
+	admin.want(200, "PUT", path, obj{"name": "CA 2", "enabled": true, "settings": obj{"region": "us", "key": ""}}, nil)
+	if got = settled(); got.Problem != nil || got.DomainCount != 1 || got.Name != "CA 2" {
+		t.Fatalf("got %+v", got)
+	}
+	var page api.CertificatePage
+	viewer.want(200, "GET", "/certificates?status=revoked", nil, &page)
+	if page.Total != 1 || page.Items[0].Name != "two.example" {
+		t.Fatalf("got %+v", page)
+	}
+	var detail api.CertificateDetail
+	viewer.want(200, "GET", "/certificates/"+page.Items[0].Id.String(), nil, &detail)
+	if detail.RevokedAt == nil || len(detail.Sightings) != 1 || *detail.Sightings[0].Integration != "CA 2" {
+		t.Fatalf("got %+v", detail)
+	}
+
+	viewer.want(403, "POST", path+"/sync", nil, nil)
+	operator.want(202, "POST", path+"/sync", nil, nil)
+	settled()
+	admin.want(200, "PUT", path, obj{"name": "CA 2", "enabled": false, "settings": obj{}}, nil)
+	operator.want(409, "POST", path+"/sync", nil, nil)
+
+	var log api.AuditPage
+	var stored []byte
+	raw := new(bytes.Buffer)
+	admin.want(200, "GET", "/audit", nil, &log)
+	for _, e := range log.Items {
+		for _, v := range e.Detail {
+			raw.WriteString(toJSON(t, v))
+		}
+	}
+	if err := f.store.QueryRow(ctx, `SELECT secrets FROM integrations`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(raw.String(), `"right"`) || bytes.Contains(stored, []byte("right")) {
+		t.Fatal("the secret was stored in the clear")
+	}
+
+	operator.want(403, "DELETE", path, nil, nil)
+	admin.want(204, "DELETE", path, nil, nil)
+	admin.want(404, "DELETE", path, nil, nil)
+	viewer.want(200, "GET", "/certificates/summary", nil, &sum)
+	viewer.want(200, "GET", "/domains", nil, &domains)
+	if sum.Total != 2 || sum.Revoked != 1 || domains.Total != 0 {
+		t.Fatalf("after disconnecting: %+v, %d domains", sum, domains.Total)
+	}
+}
+
+func toJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

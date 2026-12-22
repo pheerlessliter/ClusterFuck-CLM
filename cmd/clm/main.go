@@ -19,7 +19,10 @@ import (
 	"time"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/hydrantid"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/worker"
 	"github.com/pheerlessliter/clusterfuck-clm/web"
@@ -74,6 +77,18 @@ func run() error {
 		}
 	}
 
+	syncEvery, err := time.ParseDuration(env("CLM_SYNC_INTERVAL", "1h"))
+	if err != nil || syncEvery < time.Minute {
+		return errors.New("CLM_SYNC_INTERVAL must be a duration of at least 1m, such as 1h")
+	}
+	var box *secrets.Box
+	if file := os.Getenv("CLM_MASTER_KEY_FILE"); file != "" {
+		if box, err = secrets.Load(file); err != nil {
+			return err
+		}
+	}
+	kinds := []integrations.Kind{hydrantid.Kind}
+
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		return errors.New("DATABASE_URL is not set")
@@ -88,7 +103,7 @@ func run() error {
 	}
 
 	apiHandler, err := (&api.Server{
-		Store: st, Version: version,
+		Store: st, Version: version, Kinds: kinds, Secrets: box,
 		SecureCookies: strings.HasPrefix(os.Getenv("CLM_PUBLIC_URL"), "https://"),
 	}).Handler()
 	if err != nil {
@@ -109,7 +124,10 @@ func run() error {
 
 	var background sync.WaitGroup
 	background.Go(func() {
-		(&worker.Worker{Store: st, Scanner: scanner, Interval: interval, Parallel: 8, Poll: 2 * time.Second}).Run(ctx)
+		(&worker.Worker{
+			Store: st, Scanner: scanner, Kinds: kinds, Secrets: box,
+			Interval: interval, Sync: syncEvery, Parallel: 8, Poll: 2 * time.Second,
+		}).Run(ctx)
 	})
 	background.Go(func() {
 		<-ctx.Done()

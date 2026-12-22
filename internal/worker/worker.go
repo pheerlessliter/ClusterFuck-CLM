@@ -13,22 +13,29 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 )
 
 const (
-	KindCheckLocation = "check_location"
+	KindCheckLocation   = "check_location"
+	KindSyncIntegration = "sync_integration"
 
 	maxAttempts = 5
-	// lockFor must outlast the longest check.
-	lockFor = 5 * time.Minute
+	// Locks are renewed while a job runs, so this only decides how soon a
+	// dead process's jobs are picked up.
+	lockFor = 2 * time.Minute
 )
 
 type Worker struct {
 	Store    *store.Store
 	Scanner  *scan.Scanner
+	Kinds    []integrations.Kind
+	Secrets  *secrets.Box
 	Interval time.Duration // between checks of one location
+	Sync     time.Duration // between syncs of one integration
 	Parallel int
 	Poll     time.Duration
 }
@@ -70,6 +77,13 @@ func (w *Worker) schedule(ctx context.Context) error {
 		INSERT INTO jobs (kind, location_id)
 		SELECT $1, id FROM locations WHERE next_check_at <= now()
 		ON CONFLICT DO NOTHING`, KindCheckLocation)
+	if err != nil {
+		return err
+	}
+	_, err = w.Store.Exec(ctx, `
+		INSERT INTO jobs (kind, integration_id)
+		SELECT $1, id FROM integrations WHERE enabled AND next_sync_at <= now()
+		ON CONFLICT DO NOTHING`, KindSyncIntegration)
 	return err
 }
 
@@ -83,10 +97,11 @@ func (w *Worker) cleanUp(ctx context.Context) error {
 }
 
 type job struct {
-	ID         uuid.UUID
-	Kind       string
-	LocationID *uuid.UUID
-	Attempts   int
+	ID            uuid.UUID
+	Kind          string
+	LocationID    *uuid.UUID
+	IntegrationID *uuid.UUID
+	Attempts      int
 }
 
 func (w *Worker) runNext(ctx context.Context) (bool, error) {
@@ -98,7 +113,7 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 			ORDER BY created_at LIMIT 1
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING id, kind, location_id, attempts`, lockFor)
+		RETURNING id, kind, location_id, integration_id, attempts`, lockFor)
 	if err != nil {
 		return false, err
 	}
@@ -110,7 +125,7 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	jobErr := w.run(ctx, j)
+	jobErr := w.runLocked(ctx, j)
 	if ctx.Err() != nil {
 		// Shutting down: hand the job back at once instead of waiting for
 		// its lock to expire.
@@ -136,16 +151,42 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts, jobErr.Error()); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE locations SET next_check_at = now() + $2::interval WHERE id = $1`, j.LocationID, w.Interval)
+		if _, err := tx.Exec(ctx, `UPDATE locations SET next_check_at = now() + $2::interval WHERE id = $1`, j.LocationID, w.Interval); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE integrations SET problem = $3, last_sync_at = now(), next_sync_at = now() + $2::interval WHERE id = $1`,
+			j.IntegrationID, w.Sync, jobErr.Error())
 		return err
 	})
 }
 
-func (w *Worker) run(ctx context.Context, j job) error {
-	if j.Kind != KindCheckLocation || j.LocationID == nil {
-		return errors.New("unknown job kind " + j.Kind)
+// runLocked runs a job while renewing its lock, and stops it if the lock is lost.
+func (w *Worker) runLocked(ctx context.Context, j job) error {
+	ctx, cancel := context.WithCancelCause(ctx)
+	var renewing sync.WaitGroup
+	defer renewing.Wait()
+	defer cancel(nil)
+	renewing.Go(func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(lockFor / 4):
+			}
+			tag, err := w.Store.Exec(ctx, `UPDATE jobs SET locked_until = now() + $3::interval
+				WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts, lockFor)
+			if err == nil && tag.RowsAffected() == 0 {
+				cancel(errors.New("the job was removed or taken over"))
+			}
+		}
+	})
+	switch {
+	case j.Kind == KindCheckLocation && j.LocationID != nil:
+		return w.checkLocation(ctx, j)
+	case j.Kind == KindSyncIntegration && j.IntegrationID != nil:
+		return w.syncIntegration(ctx, j)
 	}
-	return w.checkLocation(ctx, j)
+	return errors.New("unknown job kind " + j.Kind)
 }
 
 func (w *Worker) checkLocation(ctx context.Context, j job) error {
