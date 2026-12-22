@@ -189,7 +189,7 @@ export function Platforms() {
                   <Covers names={d.names.filter((n) => n !== d.name)} />
                 </td>
                 <td data-label="Renewal">
-                  <RenewalStatus renewal={d.renewal} />
+                  <RenewalStatus renewal={d.renewal} inUse={d.inUse} />
                 </td>
                 <td data-label="Serving">
                   {d.endsAt && d.certificates.length === 0 ? (
@@ -232,7 +232,7 @@ function Covers({ names }: { names: string[] }) {
   );
 }
 
-function RenewalStatus({ renewal: r }: { renewal: Schemas["Renewal"] }) {
+function RenewalStatus({ renewal: r, inUse }: { renewal: Schemas["Renewal"]; inUse: boolean }) {
   const [tone, label] = {
     idle: r.automatic ? ["valid", "Automatic"] : ["replaced", "By hand"],
     running: ["valid", "In progress"],
@@ -241,7 +241,7 @@ function RenewalStatus({ renewal: r }: { renewal: Schemas["Renewal"] }) {
   }[r.state] as [string, string];
   return (
     <>
-      <span className={`status ${tone}`}>{label}</span>
+      <span className={`status ${inUse ? tone : "replaced"}`}>{label}</span>
       {r.detail && <div>{r.detail}</div>}
       {r.state === "idle"
         ? r.startsAt && <small>Starts {formatDate(r.startsAt)}</small>

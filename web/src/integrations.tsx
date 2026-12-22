@@ -77,6 +77,18 @@ export function Integrations() {
   );
 }
 
+/** Leaves out what a system does not have, so that a platform without certificates to share does not look broken. */
+function found(i: Integration) {
+  return [
+    [i.certificateCount, "certificate"],
+    [i.deploymentCount, "location"],
+    [i.domainCount, "domain"],
+  ]
+    .filter(([n]) => n)
+    .map(([n, what]) => `, ${n} ${what}${n === 1 ? "" : "s"}`)
+    .join("");
+}
+
 function KindList({ kinds, onConnect }: { kinds?: Kind[]; onConnect: (k: Kind) => void }) {
   return (
     <ul className="rows">
@@ -117,8 +129,8 @@ function Row(props: { integration: Integration; kind?: Kind; canSync: boolean; o
           `${kind.name}. ${i.lastSuccessAt ? `Last looked for new alerts ${fromNow(i.lastSuccessAt)}.` : "Nothing sent yet."}`
         ) : (
           <>
-            {kind?.name ?? i.kind}, {i.certificateCount} certificate{i.certificateCount === 1 ? "" : "s"},{" "}
-            {i.domainCount} domain{i.domainCount === 1 ? "" : "s"}.{" "}
+            {kind?.name ?? i.kind}
+            {found(i)}.{" "}
             {i.lastSuccessAt ? `Last complete sync ${fromNow(i.lastSuccessAt)}.` : "No complete sync yet."}
           </>
         )}
@@ -174,6 +186,22 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
   return (
     <Dialog title={integration ? `Edit ${integration.name}` : `Connect ${kind.name}`} onClose={onClose}>
       <form onSubmit={submit}>
+        {kind.permissions.length > 0 && (
+          <section className="permissions">
+            <strong>What the credentials need</strong>
+            <ul>
+              {kind.permissions.map((p) => (
+                <li key={p.name}>
+                  {p.name}
+                  <small>
+                    {p.when && `Only if ${p.when}. `}
+                    {p.why}
+                  </small>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         <label>
           Name
           <input required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />

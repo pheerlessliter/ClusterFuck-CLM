@@ -75,12 +75,13 @@ and `data`, which holds the master key.
 | Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
-| Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
+| Cloudflare SSL/TLS | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
 | Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
-| IBM NS1 Connect | Which DNS zones it hosts |
+| IBM NS1 Connect, Cloudflare DNS | Which DNS zones it hosts |
 
-An admin connects a system on the Integrations page. Each one syncs every hour,
+An admin connects a system on the Integrations page. The form lists the
+permissions that each one needs. Each one syncs every hour,
 and adds to the same records that scans and imports use. Certificates that
 ended more than 30 days before they were first seen are left out. Disconnecting
 a system deletes its credentials and keeps the certificates it found.
@@ -131,7 +132,7 @@ never count as a problem.
 The Domains page shows where the DNS records of each domain live. The provider
 comes from the domain's public nameservers, so it needs no integration, but the
 server must be able to look up public names. If its own DNS server cannot, or
-gives internal answers, set `CLM_DNS_SERVER`. Connecting AWS or NS1 adds the account
+gives internal answers, set `CLM_DNS_SERVER`. Connecting AWS, NS1 or Cloudflare DNS adds the account
 that hosts the zone. When several have a zone of the same name, it shows the one
 whose nameservers are really in use.
 
@@ -153,8 +154,15 @@ the names of what uses them are kept.
 Cloudflare and Netlify do not share the certificates themselves. To also get
 those into the inventory, add the hostnames on the Locations page.
 
-For Cloudflare, create an API token with Zone Read, and SSL and Certificates
-Read. For Netlify, create a personal access token. Netlify has no read-only
+Cloudflare is two integrations, because a partial zone has its certificates there and its
+DNS somewhere else. Connect the ones you use; they can share a token.
+
+For Cloudflare SSL/TLS, create an API token with Zone Read, and SSL and Certificates
+Read. Under Zone Resources, choose All zones to cover every account that you can reach.
+Zones that the token cannot read are named, and the rest is still kept up to date.
+Attempts that Cloudflare gave up on are shown, but do not count as a problem if other
+certificates in the zone cover the same names. For Cloudflare DNS, a token with Zone Read
+is enough, unless you want it to write validation records too: that needs DNS Edit. For Netlify, create a personal access token. Netlify has no read-only
 tokens, so use a user with as little access as possible.
 
 ## Requests and renewals
@@ -206,7 +214,7 @@ you can try as another CA with ACME; that has not been tested yet.
 ### Proving that a domain is yours
 
 Let's Encrypt and other CAs with ACME want to see a TXT record in the public DNS
-before they issue. If the zone is in a connected Route 53 or NS1 account, and an
+before they issue. If the zone is in a connected Route 53, NS1 or Cloudflare account, and an
 admin has set **Write validation records** to `on` there, all of it happens by
 itself: the record is written, checked in the public DNS and removed afterwards.
 Other values of the same record stay. Each change goes in the activity log.

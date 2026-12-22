@@ -159,6 +159,12 @@ export function Inventory() {
             "No certificates match."
           ) : (
             <>
+              {!!count?.deployments && (
+                <>
+                  Your platforms report <Link to="/locations/platforms">{count.deployments} locations</Link>, but not the
+                  certificates themselves.{" "}
+                </>
+              )}
               Nothing here yet. <Link to="/integrations">Connect a CA</Link>, import certificates you already have, or{" "}
               <Link to="/locations">add hostnames</Link> to find the ones being served.
             </>

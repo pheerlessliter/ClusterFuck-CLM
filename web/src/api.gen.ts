@@ -1516,12 +1516,27 @@ export interface components {
             /** @description If not empty, the only values allowed */
             options: string[];
         };
+        IntegrationPermission: {
+            /**
+             * @description What the system itself calls it
+             * @example Zone: SSL and Certificates: Read
+             */
+            name: string;
+            why: string;
+            /**
+             * @description If not empty, it is only needed when this is so
+             * @example you turn on requests
+             */
+            when: string;
+        };
         IntegrationKind: {
             id: string;
             name: string;
             description: string;
             /** @description True if it sends alerts, instead of bringing anything in */
             alerts: boolean;
+            /** @description What the credentials must be allowed to do */
+            permissions: components["schemas"]["IntegrationPermission"][];
             fields: components["schemas"]["IntegrationField"][];
         };
         Integration: {
@@ -1541,6 +1556,8 @@ export interface components {
             problem: string | null;
             certificateCount: number;
             domainCount: number;
+            /** @description Places on the platform that serve certificates, even if it does not share the certificates themselves */
+            deploymentCount: number;
         };
         AuditEvent: {
             /** Format: int64 */

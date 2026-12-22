@@ -17,6 +17,10 @@ var Kind = integrations.Kind{
 	ID:          "ns1",
 	Name:        "IBM NS1 Connect",
 	Description: "Reads which DNS zones the account hosts, so that each domain shows where its records live. It can prove to a CA that a domain is yours, once you turn that on.",
+	Permissions: []integrations.Permission{
+		{Name: "View zones", Why: "Lists the zones that the account hosts."},
+		{Name: "Manage zones", Why: "Adds and removes validation records.", When: "you turn on validation records"},
+	},
 	Fields: []integrations.Field{
 		{Name: "api_key", Label: "API key", Secret: true, Help: "It only needs permission to view zones, and to manage them if it may write validation records."},
 		integrations.WritingField,

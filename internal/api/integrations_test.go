@@ -249,6 +249,9 @@ func TestDeployments(t *testing.T) {
 	})
 	admin.want(200, "GET", "/integrations", nil, &connected)
 	before := connected[0].LastSuccessAt
+	if connected[0].DeploymentCount != 2 {
+		t.Fatalf("got %+v", connected)
+	}
 	if job := run(); job.Status != api.JobStatusSucceeded || job.Error == nil {
 		t.Fatalf("got %+v", job)
 	}

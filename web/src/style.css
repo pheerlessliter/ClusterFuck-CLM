@@ -56,6 +56,9 @@ form { display: grid; gap: 16px; justify-items: start; }
 form > label, fieldset { width: 100%; display: grid; gap: 6px; font-weight: 600; }
 form small, form input, form select, form textarea { font-weight: 400; }
 fieldset { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px; max-height: 240px; overflow: auto; }
+.permissions { width: 100%; background: var(--panel); border-radius: 9px; padding: 14px 16px; }
+.permissions ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 8px; }
+.permissions li { overflow-wrap: anywhere; }
 .check { display: flex; align-items: center; gap: 10px; font-weight: 400; min-height: 36px; }
 
 .title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
