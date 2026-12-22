@@ -129,7 +129,7 @@ func (c *Client) once(ctx context.Context, method, path, accept string, in, out 
 		return -1, fmt.Errorf("the credentials for %s are not allowed to read this", c.System)
 	case res.StatusCode == http.StatusTooManyRequests:
 		if seconds, _ := strconv.Atoi(res.Header.Get("Retry-After")); seconds > 0 {
-			return time.Duration(min(seconds, 120)) * time.Second, status
+			return time.Duration(min(seconds, 300)) * time.Second, status
 		}
 		return c.Busy, status
 	case res.StatusCode >= 500:

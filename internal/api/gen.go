@@ -358,9 +358,15 @@ type CertificateSummary struct {
 // Deployment defines model for Deployment.
 type Deployment struct {
 	Certificates []LocationCertificate `json:"certificates"`
-	Id           openapi_types.UUID    `json:"id"`
-	Integration  string                `json:"integration"`
-	Name         string                `json:"name"`
+
+	// EndsAt When the certificate ends, from platforms that do not share the certificate itself
+	EndsAt      *time.Time         `json:"endsAt"`
+	Id          openapi_types.UUID `json:"id"`
+	Integration string             `json:"integration"`
+	Name        string             `json:"name"`
+
+	// Names Everything it covers
+	Names []string `json:"names"`
 
 	// Place Where on the platform
 	Place   string  `json:"place"`
@@ -649,7 +655,7 @@ type SetCertificateOwnerJSONBody struct {
 
 // ListDeploymentsParams defines parameters for ListDeployments.
 type ListDeploymentsParams struct {
-	// Q Matches the name or the integration
+	// Q Matches the names it covers or the integration
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Problem Only deployments that are stuck, or serve an expired or revoked certificate

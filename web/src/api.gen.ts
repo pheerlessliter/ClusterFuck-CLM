@@ -727,8 +727,15 @@ export interface components {
             /** Format: uuid */
             id: string;
             name: string;
+            /** @description Everything it covers */
+            names: string[];
             /** @description Where on the platform */
             place: string;
+            /**
+             * Format: date-time
+             * @description When the certificate ends, from platforms that do not share the certificate itself
+             */
+            endsAt: string | null;
             integration: string;
             problem: boolean;
             renewal: components["schemas"]["Renewal"];
@@ -1253,7 +1260,7 @@ export interface operations {
     listDeployments: {
         parameters: {
             query?: {
-                /** @description Matches the name or the integration */
+                /** @description Matches the names it covers or the integration */
                 q?: string;
                 /** @description Only deployments that are stuck, or serve an expired or revoked certificate */
                 problem?: boolean;

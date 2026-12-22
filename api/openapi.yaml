@@ -364,7 +364,7 @@ paths:
       parameters:
         - name: q
           in: query
-          description: Matches the name or the integration
+          description: Matches the names it covers or the integration
           schema: { type: string, maxLength: 200 }
         - name: problem
           in: query
@@ -909,11 +909,13 @@ components:
         startsAt: { type: string, format: date-time, nullable: true, description: When the next renewal starts }
     Deployment:
       type: object
-      required: [id, name, place, integration, problem, renewal, certificates]
+      required: [id, name, names, place, integration, problem, renewal, certificates, endsAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
+        names: { type: array, items: { type: string }, description: Everything it covers }
         place: { type: string, description: Where on the platform }
+        endsAt: { type: string, format: date-time, nullable: true, description: "When the certificate ends, from platforms that do not share the certificate itself" }
         integration: { type: string }
         problem: { type: boolean }
         renewal: { $ref: "#/components/schemas/Renewal" }

@@ -72,17 +72,21 @@ func (w *Worker) every(ctx context.Context, d time.Duration, f func(context.Cont
 	}
 }
 
+// schedule queues what is due. Locking the rows rereads next_check_at, so that a
+// check that finishes at the same moment is not queued again. Whatever finishes
+// a job locks its location or integration first, which keeps the lock order the
+// same as here.
 func (w *Worker) schedule(ctx context.Context) error {
 	_, err := w.Store.Exec(ctx, `
 		INSERT INTO jobs (kind, location_id)
-		SELECT $1, id FROM locations WHERE next_check_at <= now()
+		SELECT $1, id FROM (SELECT id FROM locations WHERE next_check_at <= now() FOR NO KEY UPDATE SKIP LOCKED) due
 		ON CONFLICT DO NOTHING`, KindCheckLocation)
 	if err != nil {
 		return err
 	}
 	_, err = w.Store.Exec(ctx, `
 		INSERT INTO jobs (kind, integration_id)
-		SELECT $1, id FROM integrations WHERE enabled AND next_sync_at <= now()
+		SELECT $1, id FROM (SELECT id FROM integrations WHERE enabled AND next_sync_at <= now() FOR NO KEY UPDATE SKIP LOCKED) due
 		ON CONFLICT DO NOTHING`, KindSyncIntegration)
 	return err
 }
@@ -147,6 +151,9 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 		return true, err
 	}
 	return true, pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
+		if err := lockTarget(ctx, tx, j); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE jobs SET status = 'failed', error = $3, finished_at = now()
 			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts, jobErr.Error()); err != nil {
 			return err
@@ -158,6 +165,14 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 			j.IntegrationID, w.Sync, jobErr.Error())
 		return err
 	})
+}
+
+func lockTarget(ctx context.Context, tx pgx.Tx, j job) error {
+	if _, err := tx.Exec(ctx, `SELECT FROM locations WHERE id = $1 FOR NO KEY UPDATE`, j.LocationID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT FROM integrations WHERE id = $1 FOR NO KEY UPDATE`, j.IntegrationID)
+	return err
 }
 
 // runLocked runs a job while renewing its lock, and stops it if the lock is lost.
@@ -207,7 +222,10 @@ func (w *Worker) checkLocation(ctx context.Context, j job) error {
 	}
 
 	return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
-		// Finish the job first. If another worker has taken it over, or the
+		if err := lockTarget(ctx, tx, j); err != nil {
+			return err
+		}
+		// Finish the job before saving anything. If another worker has taken it over, or the
 		// location is gone, this result is out of date and is dropped.
 		tag, err := tx.Exec(ctx, `UPDATE jobs SET status = 'succeeded', error = NULL, finished_at = now()
 			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts)
