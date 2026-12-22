@@ -461,3 +461,36 @@ func TestMonitoring(t *testing.T) {
 	member.want(204, "DELETE", "/locations/"+good.Id.String(), nil, nil)
 	member.want(404, "POST", "/locations/"+good.Id.String()+"/check", nil, nil)
 }
+
+// A check that finishes while the next ones are being scheduled must not be
+// queued again.
+func TestEachLocationIsCheckedOnce(t *testing.T) {
+	f := setup(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	const n = 400
+	if _, err := f.store.Exec(ctx, `INSERT INTO locations (host, port) SELECT '127.0.0.1', g FROM generate_series(1, $1) g`, n); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&worker.Worker{Store: f.store, Interval: time.Hour, Parallel: 4, Poll: time.Millisecond,
+			Scanner: &scan.Scanner{Timeout: time.Second}}).Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	var jobs, unchecked int
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if err := f.store.QueryRow(ctx, `SELECT (SELECT count(*) FROM jobs), (SELECT count(*) FROM locations WHERE last_checked_at IS NULL)`).Scan(&jobs, &unchecked); err != nil {
+			t.Fatal(err)
+		}
+		if unchecked == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d locations were not checked", unchecked)
+		}
+	}
+	if jobs != n {
+		t.Fatalf("%d jobs for %d locations", jobs, n)
+	}
+}

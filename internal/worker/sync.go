@@ -37,6 +37,9 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 		problem = fmt.Sprintf("%d certificates could not be read and were left out", skipped)
 	}
 	return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
+		if err := lockTarget(ctx, tx, j); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE jobs SET status = $3, error = NULLIF($4, ''), finished_at = now()
 			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts, status, problem)
 		if err != nil || tag.RowsAffected() == 0 {
