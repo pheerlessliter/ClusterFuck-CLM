@@ -275,7 +275,7 @@ func (s *Server) saveTeam(ctx context.Context, action string, id *uuid.UUID, in 
 func (s *Server) DeleteTeam(ctx context.Context, r DeleteTeamRequestObject) (DeleteTeamResponseObject, error) {
 	err := s.change(ctx, "team.deleted", func(tx pgx.Tx) (name string, _ map[string]any, err error) {
 		err = tx.QueryRow(ctx, `DELETE FROM teams WHERE id = $1 RETURNING name`, r.Id).Scan(&name)
-		if violates(err, "certificates_owner_team_id_fkey") {
+		if violates(err, "certificates_owner_team_id_fkey") || violates(err, "managed_certificates_owner_team_id_fkey") {
 			err = problem(http.StatusConflict, "team_owns_certificates", "This team still owns certificates. Move them to another team first")
 		}
 		return name, nil, err

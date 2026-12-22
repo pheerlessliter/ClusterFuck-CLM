@@ -192,6 +192,150 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/certificates/{id}/renew": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the CA for a new certificate with the same names
+         * @description Starts at once if your team owns the certificate. Otherwise it waits for
+         *     the owning team or an operator. The new certificate is not installed
+         *     anywhere.
+         */
+        post: operations["renewCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificates/{id}/automatic-renewal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Renew this certificate before it ends, or stop doing so
+         * @description For the owning team and admins. A renewal starts once the certificate
+         *     counts as `expiring`. The key of the new certificate is made here.
+         */
+        put: operations["setAutomaticRenewal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificates/{id}/private-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get the private key that was made here for a certificate
+         * @description Only for members of the owning team. Each use is in the audit log.
+         */
+        post: operations["getPrivateKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/{id}/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What can be requested from a CA
+         * @description Asks the CA each time. Only for integrations with `canIssue`.
+         */
+        get: operations["listProfiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List certificate requests, newest first */
+        get: operations["listCertificateRequests"];
+        put?: never;
+        /**
+         * Request a new certificate
+         * @description Members can request for their own teams, and operators for any team. It
+         *     needs no approval.
+         */
+        post: operations["requestCertificate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How a request is going */
+        get: operations["getCertificateRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificate-requests/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve or turn down a request
+         * @description For the owning team and operators, but not for whoever made the request,
+         *     who can only withdraw it. In an emergency an admin can approve their own
+         *     request with a reason, which sends an alert.
+         */
+        post: operations["decideCertificateRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/{id}/owner": {
         parameters: {
             query?: never;
@@ -678,6 +822,105 @@ export interface components {
             deployments: number;
             deploymentProblems: number;
         };
+        /**
+         * @default ECDSA P-256
+         * @enum {string}
+         */
+        KeyType: "ECDSA P-256" | "ECDSA P-384" | "RSA 2048" | "RSA 3072" | "RSA 4096";
+        Profile: {
+            id: string;
+            name: string;
+            fields: components["schemas"]["ProfileField"][];
+        };
+        ProfileField: {
+            name: string;
+            label: string;
+            /** @description If not empty, the only values allowed */
+            options: string[];
+            required: boolean;
+        };
+        CertificateRequest: {
+            /** Format: uuid */
+            id: string;
+            names: string[];
+            /** @description False for the first certificate with these names */
+            renewal: boolean;
+            /**
+             * @description `waiting` means that the CA has it
+             * @enum {string}
+             */
+            status: "needs_approval" | "queued" | "sending" | "waiting" | "issued" | "failed" | "rejected";
+            /** @description What it waits for, or why it failed. Can be empty */
+            detail: string;
+            requester: string;
+            decidedBy: string | null;
+            decisionNote: string;
+            /** @description Name of the integration with the CA. Null if it was removed */
+            integration: string | null;
+            /** @description Empty if the certificate was first made elsewhere */
+            profile: string;
+            owner: {
+                /** Format: uuid */
+                id: string;
+                name: string;
+            } | null;
+            keyType: string;
+            /** @description Whether the private key is kept here */
+            keyStored: boolean;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /**
+             * Format: uuid
+             * @description The certificate that it renews
+             */
+            replaces: string | null;
+            /**
+             * Format: uuid
+             * @description The new certificate, once issued
+             */
+            certificateId: string | null;
+            /** @description Whether you may approve it now */
+            canApprove: boolean;
+            /** @description Whether you made it and it still waits for approval */
+            canWithdraw: boolean;
+            /** @description True if approving it would skip the second person, so it needs a reason */
+            needsReason: boolean;
+        };
+        CertificateRequestPage: {
+            items: components["schemas"]["CertificateRequest"][];
+            total: number;
+        };
+        CertificateRenewal: {
+            /** @description Whether it can be renewed from here */
+            available: boolean;
+            /** @description Why not. Empty if it can */
+            reason: string;
+            automatic: boolean;
+            /** @description Whether you may turn automatic renewal on or off */
+            canChange: boolean;
+            /** @description Whether a renewal that you start waits for someone else */
+            needsApproval: boolean;
+            /**
+             * Format: uuid
+             * @description The certificate that this one was renewed with
+             */
+            newerId: string | null;
+            /** @description The latest renewal, if it did not lead to a certificate yet */
+            request: components["schemas"]["CertificateRequest"] | null;
+            /** @description Whether its private key is kept here */
+            keyStored: boolean;
+            canGetKey: boolean;
+        };
+        KeyBundle: {
+            /** @description PEM */
+            privateKey: string;
+            /** @description PEM */
+            certificate: string;
+            /** @description PEM of what the CA sent along with it. Can be empty */
+            chain: string;
+        };
         Sighting: {
             /** @enum {string} */
             source: "scan" | "import" | "integration";
@@ -711,6 +954,7 @@ export interface components {
             sightings: components["schemas"]["Sighting"][];
             /** @description Whether you may change the owning team */
             canSetOwner: boolean;
+            renewal: components["schemas"]["CertificateRenewal"];
         };
         ImportResult: {
             added: number;
@@ -862,6 +1106,8 @@ export interface components {
             kind: string;
             name: string;
             enabled: boolean;
+            /** @description Whether people can request certificates through it */
+            canIssue: boolean;
             settings: components["schemas"]["IntegrationSettings"];
             syncing: boolean;
             /** Format: date-time */
@@ -1203,6 +1449,233 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CertificateDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    renewCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description PEM. Leave it out to have the key made and stored here */
+                    csr?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateRequest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setAutomaticRenewal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    automatic: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Changed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPrivateKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KeyBundle"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Profile"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCertificateRequests: {
+        parameters: {
+            query?: {
+                /** @description Only requests that are not finished, and failed ones that nothing followed. Failed first requests drop out after a week. */
+                open?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateRequestPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    requestCertificate: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Repeating a request with the same key returns the first one, and never asks for a second certificate */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    integrationId: string;
+                    profileId: string;
+                    /** Format: uuid */
+                    ownerTeamId: string;
+                    /** @description The main one first. Not needed with a CSR */
+                    names?: string[];
+                    keyType?: components["schemas"]["KeyType"];
+                    /** @description PEM. Leave it out to have the key made and stored here */
+                    csr?: string;
+                    /** @description Values for the fields of the profile */
+                    fields?: {
+                        [key: string]: string;
+                    };
+                    /** @description Renew it before it ends. Not possible with a CSR */
+                    automatic?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateRequest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCertificateRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateRequest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    decideCertificateRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    approve: boolean;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CertificateRequest"];
                 };
             };
             default: components["responses"]["Error"];

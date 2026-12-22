@@ -144,7 +144,11 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 		}
 		return x, err
 	})
+	if err != nil {
+		return nil, err
+	}
 	out.Sightings = list(sightings)
+	out.Renewal, err = s.renewal(ctx, r.Id)
 	return GetCertificate200JSONResponse(out), err
 }
 
@@ -179,6 +183,9 @@ func (s *Server) SetCertificateOwner(ctx context.Context, r SetCertificateOwnerR
 			if err != nil {
 				return "", nil, err
 			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE managed_certificates SET owner_team_id = $2 WHERE certificate_id = $1`, r.Id, r.Body.TeamId); err != nil {
+			return "", nil, err
 		}
 		_, err = tx.Exec(ctx, `UPDATE certificates SET owner_team_id = $2 WHERE id = $1`, r.Id, r.Body.TeamId)
 		return name, map[string]any{"sha256": sha, "from": from, "to": to}, err

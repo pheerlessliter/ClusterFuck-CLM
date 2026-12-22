@@ -78,6 +78,7 @@ func (w *Worker) notify(ctx context.Context, id uuid.UUID, to integrations.Notif
 	for _, key := range order {
 		switch {
 		case open[key] || named[titles[key]]: // it can have another problem left
+		case strings.HasPrefix(key, "override:"): // was news, not a problem
 		case len(m.Fixed) == maxAlerts:
 			m.MoreFixed++
 		default:
@@ -121,7 +122,7 @@ func (w *Worker) notify(ctx context.Context, id uuid.UUID, to integrations.Notif
 }
 
 func (f finding) describe(now time.Time) string {
-	what := map[string]string{"certificate": "The certificate", "deployment": "The certificate", "domain": "The domain validation"}[f.Kind]
+	what := map[string]string{"certificate": "The certificate", "deployment": "The certificate", "domain": "The domain validation", "request": "The certificate"}[f.Kind]
 	switch {
 	case f.Revoked:
 		return what + " was revoked but is still in use. " + f.Detail
@@ -154,7 +155,7 @@ func (w *Worker) link(f finding) string {
 		return ""
 	}
 	path := map[string]string{
-		"certificate": "/certificates/" + f.ID.String(), "deployment": "/locations/platforms?problem=1",
+		"certificate": "/certificates/" + f.ID.String(), "request": "/certificates/" + f.ID.String(), "override": "/certificates/" + f.ID.String(), "deployment": "/locations/platforms?problem=1",
 		"location": "/locations", "domain": "/domains", "integration": "/integrations",
 	}[f.Kind]
 	return strings.TrimSuffix(w.PublicURL, "/") + path

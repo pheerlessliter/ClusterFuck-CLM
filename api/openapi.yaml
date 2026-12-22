@@ -253,6 +253,182 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CertificateDetail" }
         default: { $ref: "#/components/responses/Error" }
+  /certificates/{id}/renew:
+    post:
+      operationId: renewCertificate
+      tags: [Requests]
+      summary: Ask the CA for a new certificate with the same names
+      description: |
+        Starts at once if your team owns the certificate. Otherwise it waits for
+        the owning team or an operator. The new certificate is not installed
+        anywhere.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                csr: { type: string, maxLength: 20000, description: "PEM. Leave it out to have the key made and stored here" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateRequest" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/{id}/automatic-renewal:
+    put:
+      operationId: setAutomaticRenewal
+      tags: [Requests]
+      summary: Renew this certificate before it ends, or stop doing so
+      description: |
+        For the owning team and admins. A renewal starts once the certificate
+        counts as `expiring`. The key of the new certificate is made here.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [automatic]
+              properties:
+                automatic: { type: boolean }
+      responses:
+        "204": { description: Changed }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/{id}/private-key:
+    post:
+      operationId: getPrivateKey
+      tags: [Requests]
+      summary: Get the private key that was made here for a certificate
+      description: Only for members of the owning team. Each use is in the audit log.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/KeyBundle" }
+        default: { $ref: "#/components/responses/Error" }
+  /integrations/{id}/profiles:
+    get:
+      operationId: listProfiles
+      tags: [Requests]
+      summary: What can be requested from a CA
+      description: Asks the CA each time. Only for integrations with `canIssue`.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Profile" } }
+        default: { $ref: "#/components/responses/Error" }
+  /certificate-requests:
+    get:
+      operationId: listCertificateRequests
+      tags: [Requests]
+      summary: List certificate requests, newest first
+      x-min-role: viewer
+      parameters:
+        - name: open
+          in: query
+          description: Only requests that are not finished, and failed ones that nothing followed. Failed first requests drop out after a week.
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateRequestPage" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: requestCertificate
+      tags: [Requests]
+      summary: Request a new certificate
+      description: |
+        Members can request for their own teams, and operators for any team. It
+        needs no approval.
+      x-min-role: member
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          description: Repeating a request with the same key returns the first one, and never asks for a second certificate
+          schema: { type: string, minLength: 1, maxLength: 200 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [integrationId, profileId, ownerTeamId]
+              properties:
+                integrationId: { type: string, format: uuid }
+                profileId: { type: string, maxLength: 200 }
+                ownerTeamId: { type: string, format: uuid }
+                names: { type: array, maxItems: 100, items: { type: string, maxLength: 253 }, description: The main one first. Not needed with a CSR }
+                keyType: { $ref: "#/components/schemas/KeyType" }
+                csr: { type: string, maxLength: 20000, description: "PEM. Leave it out to have the key made and stored here" }
+                fields: { type: object, maxProperties: 50, additionalProperties: { type: string, maxLength: 1000 }, description: Values for the fields of the profile }
+                automatic: { type: boolean, description: Renew it before it ends. Not possible with a CSR }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateRequest" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificate-requests/{id}:
+    get:
+      operationId: getCertificateRequest
+      tags: [Requests]
+      summary: How a request is going
+      x-min-role: viewer
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateRequest" }
+        default: { $ref: "#/components/responses/Error" }
+  /certificate-requests/{id}/decision:
+    post:
+      operationId: decideCertificateRequest
+      tags: [Requests]
+      summary: Approve or turn down a request
+      description: |
+        For the owning team and operators, but not for whoever made the request,
+        who can only withdraw it. In an emergency an admin can approve their own
+        request with a reason, which sends an alert.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [approve]
+              properties:
+                approve: { type: boolean }
+                reason: { type: string, maxLength: 500 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CertificateRequest" }
+        default: { $ref: "#/components/responses/Error" }
   /certificates/{id}/owner:
     put:
       operationId: setCertificateOwner
@@ -884,6 +1060,84 @@ components:
         locationProblems: { type: integer }
         deployments: { type: integer }
         deploymentProblems: { type: integer }
+    KeyType: { type: string, enum: [ECDSA P-256, ECDSA P-384, RSA 2048, RSA 3072, RSA 4096], default: ECDSA P-256 }
+    Profile:
+      type: object
+      required: [id, name, fields]
+      properties:
+        id: { type: string }
+        name: { type: string }
+        fields: { type: array, items: { $ref: "#/components/schemas/ProfileField" } }
+    ProfileField:
+      type: object
+      required: [name, label, options, required]
+      properties:
+        name: { type: string }
+        label: { type: string }
+        options: { type: array, items: { type: string }, description: "If not empty, the only values allowed" }
+        required: { type: boolean }
+    CertificateRequest:
+      type: object
+      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason]
+      properties:
+        id: { type: string, format: uuid }
+        names: { type: array, items: { type: string } }
+        renewal: { type: boolean, description: False for the first certificate with these names }
+        status:
+          type: string
+          enum: [needs_approval, queued, sending, waiting, issued, failed, rejected]
+          description: "`waiting` means that the CA has it"
+        detail: { type: string, description: "What it waits for, or why it failed. Can be empty" }
+        requester: { type: string }
+        decidedBy: { type: string, nullable: true }
+        decisionNote: { type: string }
+        integration: { type: string, nullable: true, description: "Name of the integration with the CA. Null if it was removed" }
+        profile: { type: string, description: Empty if the certificate was first made elsewhere }
+        owner:
+          type: object
+          nullable: true
+          required: [id, name]
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+        keyType: { type: string }
+        keyStored: { type: boolean, description: Whether the private key is kept here }
+        createdAt: { type: string, format: date-time }
+        finishedAt: { type: string, format: date-time, nullable: true }
+        replaces: { type: string, format: uuid, nullable: true, description: "The certificate that it renews" }
+        certificateId: { type: string, format: uuid, nullable: true, description: "The new certificate, once issued" }
+        canApprove: { type: boolean, description: Whether you may approve it now }
+        canWithdraw: { type: boolean, description: Whether you made it and it still waits for approval }
+        needsReason: { type: boolean, description: "True if approving it would skip the second person, so it needs a reason" }
+    CertificateRequestPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CertificateRequest" } }
+        total: { type: integer }
+    CertificateRenewal:
+      type: object
+      required: [available, reason, automatic, canChange, needsApproval, newerId, request, keyStored, canGetKey]
+      properties:
+        available: { type: boolean, description: Whether it can be renewed from here }
+        reason: { type: string, description: Why not. Empty if it can }
+        automatic: { type: boolean }
+        canChange: { type: boolean, description: Whether you may turn automatic renewal on or off }
+        needsApproval: { type: boolean, description: Whether a renewal that you start waits for someone else }
+        newerId: { type: string, format: uuid, nullable: true, description: The certificate that this one was renewed with }
+        request:
+          nullable: true
+          description: The latest renewal, if it did not lead to a certificate yet
+          allOf: [{ $ref: "#/components/schemas/CertificateRequest" }]
+        keyStored: { type: boolean, description: Whether its private key is kept here }
+        canGetKey: { type: boolean }
+    KeyBundle:
+      type: object
+      required: [privateKey, certificate, chain]
+      properties:
+        privateKey: { type: string, description: PEM }
+        certificate: { type: string, description: PEM }
+        chain: { type: string, description: "PEM of what the CA sent along with it. Can be empty" }
     Sighting:
       type: object
       required: [source, locationId, location, deploymentId, integration, firstSeen, lastSeen, current, inUse]
@@ -899,7 +1153,7 @@ components:
         inUse: { type: boolean, description: False if a platform only stores it and serves it nowhere }
     CertificateDetail:
       type: object
-      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, canSetOwner]
+      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, canSetOwner, renewal]
       properties:
         certificate: { $ref: "#/components/schemas/Certificate" }
         subject: { type: string }
@@ -908,6 +1162,7 @@ components:
         revokedAt: { type: string, format: date-time, nullable: true }
         sightings: { type: array, items: { $ref: "#/components/schemas/Sighting" } }
         canSetOwner: { type: boolean, description: Whether you may change the owning team }
+        renewal: { $ref: "#/components/schemas/CertificateRenewal" }
     ImportResult:
       type: object
       required: [added, alreadyKnown, certificateIds]
@@ -1043,12 +1298,13 @@ components:
     Integration:
       type: object
       required:
-        [id, kind, name, enabled, settings, syncing, lastSyncAt, lastSuccessAt, problem, certificateCount, domainCount]
+        [id, kind, name, enabled, canIssue, settings, syncing, lastSyncAt, lastSuccessAt, problem, certificateCount, domainCount]
       properties:
         id: { type: string, format: uuid }
         kind: { type: string }
         name: { type: string }
         enabled: { type: boolean }
+        canIssue: { type: boolean, description: Whether people can request certificates through it }
         settings: { $ref: "#/components/schemas/IntegrationSettings" }
         syncing: { type: boolean }
         lastSyncAt: { type: string, format: date-time, nullable: true }

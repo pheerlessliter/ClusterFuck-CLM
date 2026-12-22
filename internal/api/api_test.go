@@ -95,6 +95,7 @@ func setup(t *testing.T, more ...integrations.Kind) *fixture {
 type client struct {
 	*fixture
 	cookie, bearer string
+	idempotencyKey string
 }
 
 func (c client) do(method, path string, body any, out any) int {
@@ -116,6 +117,9 @@ func (c client) do(method, path string, body any, out any) int {
 	}
 	if c.cookie != "" {
 		req.Header.Set("Cookie", c.cookie)
+	}
+	if c.idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", c.idempotencyKey)
 	}
 	if c.bearer != "" {
 		req.Header.Set("Authorization", "Bearer "+c.bearer)

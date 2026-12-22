@@ -17,6 +17,7 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/dnshost"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 )
 
@@ -105,33 +106,60 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []st
 }
 
 func (w *Worker) connect(ctx context.Context, id uuid.UUID) (connection any, every time.Duration, err error) {
+	connection, kind, err := Connect(ctx, w.Store, w.Kinds, w.Secrets, id)
+	every = w.Sync
+	if kind.Alerts {
+		every = min(w.Sync, alertEvery)
+	}
+	return connection, every, err
+}
+
+// Connect makes a client for an integration from its stored settings.
+func Connect(ctx context.Context, q store.Querier, kinds []integrations.Kind, box *secrets.Box, id uuid.UUID) (connection any, kind integrations.Kind, err error) {
 	var kindID string
 	var settings map[string]string
 	var sealed []byte
-	if err := w.Store.QueryRow(ctx, `SELECT kind, settings, secrets FROM integrations WHERE id = $1`, id).Scan(&kindID, &settings, &sealed); err != nil {
-		return nil, 0, err
+	if err := q.QueryRow(ctx, `SELECT kind, settings, secrets FROM integrations WHERE id = $1`, id).Scan(&kindID, &settings, &sealed); err != nil {
+		return nil, kind, err
 	}
-	i := slices.IndexFunc(w.Kinds, func(k integrations.Kind) bool { return k.ID == kindID })
+	i := slices.IndexFunc(kinds, func(k integrations.Kind) bool { return k.ID == kindID })
 	if i < 0 {
-		return nil, 0, fmt.Errorf("this version does not support %q", kindID)
+		return nil, kind, fmt.Errorf("this version does not support %q", kindID)
 	}
-	if w.Secrets == nil {
-		return nil, 0, errors.New("CLM_MASTER_KEY_FILE is not set, so stored credentials cannot be read")
+	kind = kinds[i]
+	if box == nil {
+		return nil, kind, errors.New("CLM_MASTER_KEY_FILE is not set, so stored credentials cannot be read")
 	}
-	plain, err := w.Secrets.Open(sealed, id.String())
+	plain, err := box.Open(sealed, id.String())
 	if err != nil {
-		return nil, 0, err
+		return nil, kind, err
 	}
 	// Adds the secrets to the other settings.
 	if err := json.Unmarshal(plain, &settings); err != nil {
-		return nil, 0, err
+		return nil, kind, err
 	}
-	every = w.Sync
-	if w.Kinds[i].Alerts {
-		every = min(w.Sync, alertEvery)
+	connection, err = kind.Connect(settings)
+	return connection, kind, err
+}
+
+// ErrNotIssuing means that an admin has not let people request certificates.
+var ErrNotIssuing = errors.New("requesting certificates is turned off for this integration")
+
+// Issuer is Connect for requesting certificates.
+func Issuer(ctx context.Context, q store.Querier, kinds []integrations.Kind, box *secrets.Box, id uuid.UUID) (integrations.Issuer, error) {
+	var enabled bool
+	if err := q.QueryRow(ctx, `SELECT enabled FROM integrations WHERE id = $1`, id).Scan(&enabled); err != nil {
+		return nil, err
 	}
-	connection, err = w.Kinds[i].Connect(settings)
-	return connection, every, err
+	connection, _, err := Connect(ctx, q, kinds, box, id)
+	if err != nil {
+		return nil, err
+	}
+	ca, ok := connection.(integrations.Issuer)
+	if !ok || !enabled {
+		return nil, ErrNotIssuing
+	}
+	return ca, nil
 }
 
 func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister integrations.CertificateLister) (int, error) {
@@ -158,7 +186,8 @@ func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister inte
 			return err
 		}
 		return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
-			certID, _, err := store.SaveCertificate(ctx, tx, certs.FromX509(c.X509))
+			parsed := certs.FromX509(c.X509)
+			certID, _, err := store.SaveCertificate(ctx, tx, parsed)
 			if err != nil {
 				return err
 			}
@@ -171,7 +200,10 @@ func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister inte
 				INSERT INTO sightings (certificate_id, source, integration_id, external_id) VALUES ($1, 'integration', $2, $3)
 				ON CONFLICT ON CONSTRAINT sightings_once DO UPDATE SET last_seen = now(), external_id = EXCLUDED.external_id`,
 				certID, id, c.ExternalID)
-			return err
+			if err != nil {
+				return err
+			}
+			return settle(ctx, tx, certID, parsed)
 		})
 	})
 }

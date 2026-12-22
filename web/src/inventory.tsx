@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
+import { OpenRequests, Renewal, RequestDialog, useIssuers } from "./requests";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager } from "./ui";
 
@@ -20,6 +21,8 @@ export function Inventory() {
   const me = useMe();
   const [params, setParams] = useSearchParams();
   const [importing, setImporting] = useState(false);
+  const [requesting, setRequesting] = useState(false);
+  const canRequest = useIssuers().length > 0;
   const [text, setText] = useState(params.get("q") ?? "");
 
   const set = (changes: Record<string, string | null>) =>
@@ -77,9 +80,16 @@ export function Inventory() {
       <div className="title">
         <h1>Certificates</h1>
         {atLeast(me.role, "member") && (
-          <button type="button" className="primary" onClick={() => setImporting(true)}>
-            Import certificates
-          </button>
+          <span className="actions">
+            <button type="button" className={canRequest ? undefined : "primary"} onClick={() => setImporting(true)}>
+              Import certificates
+            </button>
+            {canRequest && (
+              <button type="button" className="primary" onClick={() => setRequesting(true)}>
+                Request certificate
+              </button>
+            )}
+          </span>
         )}
       </div>
 
@@ -91,6 +101,8 @@ export function Inventory() {
           <Link to="/locations/platforms?problem=1">See what is stuck</Link>
         </p>
       )}
+
+      <OpenRequests />
 
       <div className="views">
         {views.map((v) => (
@@ -191,6 +203,7 @@ export function Inventory() {
       {list.data && (
         <Pager offset={offset} limit={limit} total={list.data.total} onChange={(o) => set({ offset: String(o) })} />
       )}
+      {requesting && <RequestDialog onClose={() => setRequesting(false)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </main>
   );
@@ -319,6 +332,7 @@ export function CertificatePage() {
           {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
         </section>
         <section>
+          <Renewal detail={detail.data} />
           <h2>Details</h2>
           <dl>
             <dt>Owner</dt>

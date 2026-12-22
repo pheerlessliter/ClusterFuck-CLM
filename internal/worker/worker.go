@@ -92,11 +92,28 @@ func (w *Worker) schedule(ctx context.Context) error {
 		INSERT INTO jobs (kind, integration_id)
 		SELECT $1, id FROM (SELECT id FROM integrations WHERE enabled AND next_sync_at <= now() FOR NO KEY UPDATE SKIP LOCKED) due
 		ON CONFLICT DO NOTHING`, KindSyncIntegration)
+	if err != nil {
+		return err
+	}
+	if err := w.scheduleRenewals(ctx); err != nil {
+		return err
+	}
+	_, err = w.Store.Exec(ctx, `
+		INSERT INTO jobs (kind, request_id)
+		SELECT $1, id FROM (SELECT id FROM certificate_requests WHERE status IN ('queued', 'sending', 'waiting') AND next_try_at <= now()
+			FOR NO KEY UPDATE SKIP LOCKED) due
+		ON CONFLICT DO NOTHING`, KindRequest)
 	return err
 }
 
 func (w *Worker) cleanUp(ctx context.Context) error {
 	_, err := w.Store.Exec(ctx, `DELETE FROM jobs WHERE finished_at < now() - interval '7 days'`)
+	if err != nil {
+		return err
+	}
+	// A key is of no use once its certificate has ended.
+	_, err = w.Store.Exec(ctx, `UPDATE certificate_requests r SET private_key = NULL FROM certificates c
+		WHERE c.id = r.certificate_id AND r.private_key IS NOT NULL AND c.not_after < now() - interval '30 days'`)
 	if err != nil {
 		return err
 	}
@@ -109,6 +126,7 @@ type job struct {
 	Kind          string
 	LocationID    *uuid.UUID
 	IntegrationID *uuid.UUID
+	RequestID     *uuid.UUID
 	Attempts      int
 }
 
@@ -121,7 +139,7 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 			ORDER BY created_at LIMIT 1
 			FOR UPDATE SKIP LOCKED
 		)
-		RETURNING id, kind, location_id, integration_id, attempts`, lockFor)
+		RETURNING id, kind, location_id, integration_id, request_id, attempts`, lockFor)
 	if err != nil {
 		return false, err
 	}
@@ -162,6 +180,9 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 			WHERE id = $1 AND status = 'running' AND attempts = $2`, j.ID, j.Attempts, jobErr.Error()); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, `UPDATE certificate_requests SET next_try_at = now() + $2::interval WHERE id = $1`, j.RequestID, maxWait); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE locations SET next_check_at = now() + $2::interval WHERE id = $1`, j.LocationID, w.Interval); err != nil {
 			return err
 		}
@@ -175,7 +196,10 @@ func lockTarget(ctx context.Context, tx pgx.Tx, j job) error {
 	if _, err := tx.Exec(ctx, `SELECT FROM locations WHERE id = $1 FOR NO KEY UPDATE`, j.LocationID); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `SELECT FROM integrations WHERE id = $1 FOR NO KEY UPDATE`, j.IntegrationID)
+	if _, err := tx.Exec(ctx, `SELECT FROM integrations WHERE id = $1 FOR NO KEY UPDATE`, j.IntegrationID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `SELECT FROM certificate_requests WHERE id = $1 FOR NO KEY UPDATE`, j.RequestID)
 	return err
 }
 
@@ -204,6 +228,8 @@ func (w *Worker) runLocked(ctx context.Context, j job) error {
 		return w.checkLocation(ctx, j)
 	case j.Kind == KindSyncIntegration && j.IntegrationID != nil:
 		return w.syncIntegration(ctx, j)
+	case j.Kind == KindRequest && j.RequestID != nil:
+		return w.certificateRequest(ctx, j)
 	}
 	return errors.New("unknown job kind " + j.Kind)
 }

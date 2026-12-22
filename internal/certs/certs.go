@@ -30,6 +30,7 @@ type Certificate struct {
 	KeyType            string
 	SignatureAlgorithm string
 	PEM                string
+	PublicKey          string // see PublicKeyID
 }
 
 // ErrPrivateKey is returned when the input contains a private key.
@@ -81,7 +82,8 @@ func FromX509(c *x509.Certificate) *Certificate {
 		Serial:             fmt.Sprintf("%x", c.SerialNumber),
 		NotBefore:          c.NotBefore,
 		NotAfter:           c.NotAfter,
-		KeyType:            keyType(c),
+		KeyType:            describeKey(c.PublicKey, c.PublicKeyAlgorithm),
+		PublicKey:          PublicKeyID(c.RawSubjectPublicKeyInfo),
 		SignatureAlgorithm: c.SignatureAlgorithm.String(),
 		PEM:                string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})),
 	}
@@ -134,8 +136,8 @@ func issuer(c *x509.Certificate) string {
 	return org + " " + cn
 }
 
-func keyType(c *x509.Certificate) string {
-	switch k := c.PublicKey.(type) {
+func describeKey(key any, algorithm x509.PublicKeyAlgorithm) string {
+	switch k := key.(type) {
 	case *rsa.PublicKey:
 		return fmt.Sprintf("RSA %d", k.N.BitLen())
 	case *ecdsa.PublicKey:
@@ -143,7 +145,7 @@ func keyType(c *x509.Certificate) string {
 	case ed25519.PublicKey:
 		return "Ed25519"
 	}
-	return c.PublicKeyAlgorithm.String()
+	return algorithm.String()
 }
 
 // clean drops bytes PostgreSQL cannot store. Scanned servers can present anything.

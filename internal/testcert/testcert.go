@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
@@ -66,6 +67,30 @@ func (ca *CA) Issue(t testing.TB, o Options) tls.Certificate {
 	}
 	der := must(x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, key.Public(), ca.Key))(t)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: must(x509.ParseCertificate(der))(t)}
+}
+
+// Answer issues what a PEM certificate signing request asks for.
+func (ca *CA) Answer(csr string, notBefore, notAfter time.Time) (*x509.Certificate, error) {
+	block, _ := pem.Decode([]byte(csr))
+	if block == nil {
+		return nil, errors.New("not PEM")
+	}
+	in, err := x509.ParseCertificateRequest(block.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	serial, err := rand.Int(rand.Reader, new(big.Int).Lsh(big.NewInt(1), 100))
+	if err != nil {
+		return nil, err
+	}
+	der, err := x509.CreateCertificate(rand.Reader, &x509.Certificate{
+		SerialNumber: serial, Subject: in.Subject, DNSNames: in.DNSNames, IPAddresses: in.IPAddresses, NotBefore: notBefore, NotAfter: notAfter,
+		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}, ca.Cert, in.PublicKey, ca.Key)
+	if err != nil {
+		return nil, err
+	}
+	return x509.ParseCertificate(der)
 }
 
 func PEM(c tls.Certificate) string {

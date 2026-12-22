@@ -38,8 +38,10 @@ const integrationQuery = `
 	FROM integrations i `
 
 func scanIntegration(row pgx.CollectableRow) (i Integration, err error) {
-	return i, row.Scan(&i.Id, &i.Kind, &i.Name, &i.Enabled, &i.Settings, &i.LastSyncAt, &i.LastSuccessAt, &i.Problem,
+	err = row.Scan(&i.Id, &i.Kind, &i.Name, &i.Enabled, &i.Settings, &i.LastSyncAt, &i.LastSuccessAt, &i.Problem,
 		&i.Syncing, &i.CertificateCount, &i.DomainCount)
+	i.CanIssue = i.Enabled && canIssue(i.Settings)
+	return i, err
 }
 
 func (s *Server) ListIntegrations(ctx context.Context, _ ListIntegrationsRequestObject) (ListIntegrationsResponseObject, error) {
