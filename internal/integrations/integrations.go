@@ -149,6 +149,78 @@ type DeploymentLister interface {
 	Deployments(ctx context.Context, known func(sha256 string) (bool, error), save func(Deployment) error) (skipped int, err error)
 }
 
+// IssuingSetting is the setting that lets people request certificates through
+// an integration. It is off until an admin sets it to IssuingOn.
+const (
+	IssuingSetting = "issuing"
+	IssuingOff     = "off"
+	IssuingOn      = "on"
+)
+
+var IssuingField = Field{
+	Name: IssuingSetting, Label: "Request and renew certificates", Options: []string{IssuingOff, IssuingOn},
+	Help: "While this is off, nothing changes in the CA. Turning it on needs credentials that may request certificates.",
+}
+
+// Issuer requests certificates from a CA.
+type Issuer interface {
+	// Profiles lists the kinds of certificate that can be requested.
+	Profiles(ctx context.Context) ([]Profile, error)
+	// Request asks for a certificate, once. An Unsure error means that the CA
+	// may have accepted it anyway.
+	Request(ctx context.Context, o Order) (Progress, error)
+	// Progress looks up an earlier request by its ExternalID.
+	Progress(ctx context.Context, externalID string) (Progress, error)
+}
+
+type Profile struct {
+	ID     string
+	Name   string
+	Fields []ProfileField // what the CA needs besides the names
+}
+
+type ProfileField struct {
+	Name     string
+	Label    string
+	Options  []string // if set, the only values allowed
+	Required bool
+}
+
+type Order struct {
+	Reference string // shown in the CA, to find the request there
+	Profile   string
+	Names     []string // DNS names and IP addresses, the main one first
+	Fields    map[string]string
+	CSR       string // PEM
+	// Replaces is the CA's own id of the certificate to renew. The CA then
+	// uses that one's profile, and Profile and Fields are empty.
+	Replaces string
+}
+
+type Progress struct {
+	ExternalID string
+	State      ProgressState
+	Detail     string // what it waits for, or why it failed
+	// CertificateID is the CA's own id. It and PEM are set once issued.
+	CertificateID string
+	PEM           string // the certificate, and maybe its chain after it
+}
+
+type ProgressState string
+
+const (
+	ProgressWaiting ProgressState = "waiting"
+	ProgressIssued  ProgressState = "issued"
+	ProgressFailed  ProgressState = "failed"
+)
+
+// Unsure is the error for a change that may or may not have happened, so
+// repeating it could do it twice.
+type Unsure struct{ Err error }
+
+func (e *Unsure) Error() string { return e.Err.Error() }
+func (e *Unsure) Unwrap() error { return e.Err }
+
 // Split checks settings against the kind's fields and separates out the
 // secret ones. Blank secrets fall back to those in old.
 func (k Kind) Split(in, old map[string]string) (settings, secrets map[string]string, err error) {

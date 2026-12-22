@@ -31,6 +31,10 @@ type fakeCA struct {
 	zones    []integrations.Zone
 	deployed []integrations.Deployment
 	gaps     *integrations.Incomplete
+
+	orders []integrations.Order
+	refuse error // what Request returns, after it has kept the order
+	answer func(integrations.Order) integrations.Progress
 }
 
 func (f *fakeCA) set(change func()) {
@@ -45,8 +49,14 @@ func (f *fakeCA) kind() integrations.Kind {
 		Fields: []integrations.Field{
 			{Name: "region", Label: "Region", Options: []string{"us", "eu"}},
 			{Name: "key", Label: "Key", Secret: true},
+			integrations.IssuingField,
 		},
-		Connect: func(s map[string]string) (any, error) { return fakeClient{f, s["key"]}, nil },
+		Connect: func(s map[string]string) (any, error) {
+			if s[integrations.IssuingSetting] == integrations.IssuingOn {
+				return fakeIssuer{fakeClient{f, s["key"]}}, nil
+			}
+			return fakeClient{f, s["key"]}, nil
+		},
 	}
 }
 

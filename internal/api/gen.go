@@ -17,6 +17,39 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for CertificateRequestStatus.
+const (
+	CertificateRequestStatusFailed        CertificateRequestStatus = "failed"
+	CertificateRequestStatusIssued        CertificateRequestStatus = "issued"
+	CertificateRequestStatusNeedsApproval CertificateRequestStatus = "needs_approval"
+	CertificateRequestStatusQueued        CertificateRequestStatus = "queued"
+	CertificateRequestStatusRejected      CertificateRequestStatus = "rejected"
+	CertificateRequestStatusSending       CertificateRequestStatus = "sending"
+	CertificateRequestStatusWaiting       CertificateRequestStatus = "waiting"
+)
+
+// Valid indicates whether the value is a known member of the CertificateRequestStatus enum.
+func (e CertificateRequestStatus) Valid() bool {
+	switch e {
+	case CertificateRequestStatusFailed:
+		return true
+	case CertificateRequestStatusIssued:
+		return true
+	case CertificateRequestStatusNeedsApproval:
+		return true
+	case CertificateRequestStatusQueued:
+		return true
+	case CertificateRequestStatusRejected:
+		return true
+	case CertificateRequestStatusSending:
+		return true
+	case CertificateRequestStatusWaiting:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CertificateStatus.
 const (
 	CertificateStatusExpired  CertificateStatus = "expired"
@@ -86,6 +119,33 @@ func (e JobStatus) Valid() bool {
 	case JobStatusRunning:
 		return true
 	case JobStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KeyType.
+const (
+	ECDSAP256 KeyType = "ECDSA P-256"
+	ECDSAP384 KeyType = "ECDSA P-384"
+	RSA2048   KeyType = "RSA 2048"
+	RSA3072   KeyType = "RSA 3072"
+	RSA4096   KeyType = "RSA 4096"
+)
+
+// Valid indicates whether the value is a known member of the KeyType enum.
+func (e KeyType) Valid() bool {
+	switch e {
+	case ECDSAP256:
+		return true
+	case ECDSAP384:
+		return true
+	case RSA2048:
+		return true
+	case RSA3072:
+		return true
+	case RSA4096:
 		return true
 	default:
 		return false
@@ -321,19 +381,104 @@ type Certificate struct {
 // CertificateDetail defines model for CertificateDetail.
 type CertificateDetail struct {
 	// CanSetOwner Whether you may change the owning team
-	CanSetOwner        bool        `json:"canSetOwner"`
-	Certificate        Certificate `json:"certificate"`
-	Pem                string      `json:"pem"`
-	RevokedAt          *time.Time  `json:"revokedAt"`
-	Sightings          []Sighting  `json:"sightings"`
-	SignatureAlgorithm string      `json:"signatureAlgorithm"`
-	Subject            string      `json:"subject"`
+	CanSetOwner        bool               `json:"canSetOwner"`
+	Certificate        Certificate        `json:"certificate"`
+	Pem                string             `json:"pem"`
+	Renewal            CertificateRenewal `json:"renewal"`
+	RevokedAt          *time.Time         `json:"revokedAt"`
+	Sightings          []Sighting         `json:"sightings"`
+	SignatureAlgorithm string             `json:"signatureAlgorithm"`
+	Subject            string             `json:"subject"`
 }
 
 // CertificatePage defines model for CertificatePage.
 type CertificatePage struct {
 	Items []Certificate `json:"items"`
 	Total int           `json:"total"`
+}
+
+// CertificateRenewal defines model for CertificateRenewal.
+type CertificateRenewal struct {
+	Automatic bool `json:"automatic"`
+
+	// Available Whether it can be renewed from here
+	Available bool `json:"available"`
+
+	// CanChange Whether you may turn automatic renewal on or off
+	CanChange bool `json:"canChange"`
+	CanGetKey bool `json:"canGetKey"`
+
+	// KeyStored Whether its private key is kept here
+	KeyStored bool `json:"keyStored"`
+
+	// NeedsApproval Whether a renewal that you start waits for someone else
+	NeedsApproval bool `json:"needsApproval"`
+
+	// NewerId The certificate that this one was renewed with
+	NewerId *openapi_types.UUID `json:"newerId"`
+
+	// Reason Why not. Empty if it can
+	Reason string `json:"reason"`
+
+	// Request The latest renewal, if it did not lead to a certificate yet
+	Request *CertificateRequest `json:"request"`
+}
+
+// CertificateRequest defines model for CertificateRequest.
+type CertificateRequest struct {
+	// CanApprove Whether you may approve it now
+	CanApprove bool `json:"canApprove"`
+
+	// CanWithdraw Whether you made it and it still waits for approval
+	CanWithdraw bool `json:"canWithdraw"`
+
+	// CertificateId The new certificate, once issued
+	CertificateId *openapi_types.UUID `json:"certificateId"`
+	CreatedAt     time.Time           `json:"createdAt"`
+	DecidedBy     *string             `json:"decidedBy"`
+	DecisionNote  string              `json:"decisionNote"`
+
+	// Detail What it waits for, or why it failed. Can be empty
+	Detail     string             `json:"detail"`
+	FinishedAt *time.Time         `json:"finishedAt"`
+	Id         openapi_types.UUID `json:"id"`
+
+	// Integration Name of the integration with the CA. Null if it was removed
+	Integration *string `json:"integration"`
+
+	// KeyStored Whether the private key is kept here
+	KeyStored bool     `json:"keyStored"`
+	KeyType   string   `json:"keyType"`
+	Names     []string `json:"names"`
+
+	// NeedsReason True if approving it would skip the second person, so it needs a reason
+	NeedsReason bool `json:"needsReason"`
+	Owner       *struct {
+		Id   openapi_types.UUID `json:"id"`
+		Name string             `json:"name"`
+	} `json:"owner"`
+
+	// Profile Empty if the certificate was first made elsewhere
+	Profile string `json:"profile"`
+
+	// Renewal False for the first certificate with these names
+	Renewal bool `json:"renewal"`
+
+	// Replaces The certificate that it renews
+	Replaces  *openapi_types.UUID `json:"replaces"`
+	Requester string              `json:"requester"`
+
+	// Status `waiting` means that the CA has it
+	Status CertificateRequestStatus `json:"status"`
+}
+
+// CertificateRequestStatus `waiting` means that the CA has it
+type CertificateRequestStatus string
+
+// CertificateRequestPage defines model for CertificateRequestPage.
+type CertificateRequestPage struct {
+	Items []CertificateRequest `json:"items"`
+	Total int                  `json:"total"`
 }
 
 // CertificateStatus defines model for CertificateStatus.
@@ -445,6 +590,8 @@ type ImportResult struct {
 
 // Integration defines model for Integration.
 type Integration struct {
+	// CanIssue Whether people can request certificates through it
+	CanIssue         bool                `json:"canIssue"`
 	CertificateCount int                 `json:"certificateCount"`
 	DomainCount      int                 `json:"domainCount"`
 	Enabled          bool                `json:"enabled"`
@@ -495,6 +642,21 @@ type Job struct {
 
 // JobStatus defines model for Job.Status.
 type JobStatus string
+
+// KeyBundle defines model for KeyBundle.
+type KeyBundle struct {
+	// Certificate PEM
+	Certificate string `json:"certificate"`
+
+	// Chain PEM of what the CA sent along with it. Can be empty
+	Chain string `json:"chain"`
+
+	// PrivateKey PEM
+	PrivateKey string `json:"privateKey"`
+}
+
+// KeyType defines model for KeyType.
+type KeyType string
 
 // Location defines model for Location.
 type Location struct {
@@ -556,6 +718,23 @@ type NewApiToken struct {
 
 // NewPassword defines model for NewPassword.
 type NewPassword = string
+
+// Profile defines model for Profile.
+type Profile struct {
+	Fields []ProfileField `json:"fields"`
+	Id     string         `json:"id"`
+	Name   string         `json:"name"`
+}
+
+// ProfileField defines model for ProfileField.
+type ProfileField struct {
+	Label string `json:"label"`
+	Name  string `json:"name"`
+
+	// Options If not empty, the only values allowed
+	Options  []string `json:"options"`
+	Required bool     `json:"required"`
+}
 
 // Renewal defines model for Renewal.
 type Renewal struct {
@@ -685,6 +864,45 @@ type ListAuditEventsParams struct {
 	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListCertificateRequestsParams defines parameters for ListCertificateRequests.
+type ListCertificateRequestsParams struct {
+	// Open Only requests that are not finished, and failed ones that nothing followed. Failed first requests drop out after a week.
+	Open   *bool   `form:"open,omitempty" json:"open,omitempty"`
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// RequestCertificateJSONBody defines body for RequestCertificate for application/json ContentType.
+type RequestCertificateJSONBody struct {
+	// Automatic Renew it before it ends. Not possible with a CSR
+	Automatic *bool `json:"automatic,omitempty"`
+
+	// Csr PEM. Leave it out to have the key made and stored here
+	Csr *string `json:"csr,omitempty"`
+
+	// Fields Values for the fields of the profile
+	Fields        *map[string]string `json:"fields,omitempty"`
+	IntegrationId openapi_types.UUID `json:"integrationId"`
+	KeyType       *KeyType           `json:"keyType,omitempty"`
+
+	// Names The main one first. Not needed with a CSR
+	Names       *[]string          `json:"names,omitempty"`
+	OwnerTeamId openapi_types.UUID `json:"ownerTeamId"`
+	ProfileId   string             `json:"profileId"`
+}
+
+// RequestCertificateParams defines parameters for RequestCertificate.
+type RequestCertificateParams struct {
+	// IdempotencyKey Repeating a request with the same key returns the first one, and never asks for a second certificate
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
+
+// DecideCertificateRequestJSONBody defines body for DecideCertificateRequest for application/json ContentType.
+type DecideCertificateRequestJSONBody struct {
+	Approve bool    `json:"approve"`
+	Reason  *string `json:"reason,omitempty"`
+}
+
 // ListCertificatesParams defines parameters for ListCertificates.
 type ListCertificatesParams struct {
 	// Q Matches names, issuer, serial number or fingerprint
@@ -716,9 +934,20 @@ type ImportCertificatesJSONBody struct {
 	Pem string `json:"pem"`
 }
 
+// SetAutomaticRenewalJSONBody defines body for SetAutomaticRenewal for application/json ContentType.
+type SetAutomaticRenewalJSONBody struct {
+	Automatic bool `json:"automatic"`
+}
+
 // SetCertificateOwnerJSONBody defines body for SetCertificateOwner for application/json ContentType.
 type SetCertificateOwnerJSONBody struct {
 	TeamId *openapi_types.UUID `json:"teamId"`
+}
+
+// RenewCertificateJSONBody defines body for RenewCertificate for application/json ContentType.
+type RenewCertificateJSONBody struct {
+	// Csr PEM. Leave it out to have the key made and stored here
+	Csr *string `json:"csr,omitempty"`
 }
 
 // ListDeploymentsParams defines parameters for ListDeployments.
@@ -807,11 +1036,23 @@ type UpdateUserJSONBody struct {
 	Role        *Role        `json:"role,omitempty"`
 }
 
+// RequestCertificateJSONRequestBody defines body for RequestCertificate for application/json ContentType.
+type RequestCertificateJSONRequestBody RequestCertificateJSONBody
+
+// DecideCertificateRequestJSONRequestBody defines body for DecideCertificateRequest for application/json ContentType.
+type DecideCertificateRequestJSONRequestBody DecideCertificateRequestJSONBody
+
 // ImportCertificatesJSONRequestBody defines body for ImportCertificates for application/json ContentType.
 type ImportCertificatesJSONRequestBody ImportCertificatesJSONBody
 
+// SetAutomaticRenewalJSONRequestBody defines body for SetAutomaticRenewal for application/json ContentType.
+type SetAutomaticRenewalJSONRequestBody SetAutomaticRenewalJSONBody
+
 // SetCertificateOwnerJSONRequestBody defines body for SetCertificateOwner for application/json ContentType.
 type SetCertificateOwnerJSONRequestBody SetCertificateOwnerJSONBody
+
+// RenewCertificateJSONRequestBody defines body for RenewCertificate for application/json ContentType.
+type RenewCertificateJSONRequestBody RenewCertificateJSONBody
 
 // CreateIntegrationJSONRequestBody defines body for CreateIntegration for application/json ContentType.
 type CreateIntegrationJSONRequestBody CreateIntegrationJSONBody
@@ -851,6 +1092,18 @@ type ServerInterface interface {
 	// ListAuditEvents Audit log, newest first
 	// (GET /audit)
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
+	// ListCertificateRequests List certificate requests, newest first
+	// (GET /certificate-requests)
+	ListCertificateRequests(w http.ResponseWriter, r *http.Request, params ListCertificateRequestsParams)
+	// RequestCertificate Request a new certificate
+	// (POST /certificate-requests)
+	RequestCertificate(w http.ResponseWriter, r *http.Request, params RequestCertificateParams)
+	// GetCertificateRequest How a request is going
+	// (GET /certificate-requests/{id})
+	GetCertificateRequest(w http.ResponseWriter, r *http.Request, id Id)
+	// DecideCertificateRequest Approve or turn down a request
+	// (POST /certificate-requests/{id}/decision)
+	DecideCertificateRequest(w http.ResponseWriter, r *http.Request, id Id)
 	// ListCertificates Search the certificate inventory
 	// (GET /certificates)
 	ListCertificates(w http.ResponseWriter, r *http.Request, params ListCertificatesParams)
@@ -863,9 +1116,18 @@ type ServerInterface interface {
 	// GetCertificate One certificate and everywhere it has been seen
 	// (GET /certificates/{id})
 	GetCertificate(w http.ResponseWriter, r *http.Request, id Id)
+	// SetAutomaticRenewal Renew this certificate before it ends, or stop doing so
+	// (PUT /certificates/{id}/automatic-renewal)
+	SetAutomaticRenewal(w http.ResponseWriter, r *http.Request, id Id)
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(w http.ResponseWriter, r *http.Request, id Id)
+	// GetPrivateKey Get the private key that was made here for a certificate
+	// (POST /certificates/{id}/private-key)
+	GetPrivateKey(w http.ResponseWriter, r *http.Request, id Id)
+	// RenewCertificate Ask the CA for a new certificate with the same names
+	// (POST /certificates/{id}/renew)
+	RenewCertificate(w http.ResponseWriter, r *http.Request, id Id)
 	// ListDeployments List where platforms say they serve certificates, problems first
 	// (GET /deployments)
 	ListDeployments(w http.ResponseWriter, r *http.Request, params ListDeploymentsParams)
@@ -887,6 +1149,9 @@ type ServerInterface interface {
 	// UpdateIntegration Change an integration
 	// (PUT /integrations/{id})
 	UpdateIntegration(w http.ResponseWriter, r *http.Request, id Id)
+	// ListProfiles What can be requested from a CA
+	// (GET /integrations/{id}/profiles)
+	ListProfiles(w http.ResponseWriter, r *http.Request, id Id)
 	// SyncIntegration Sync an integration now
 	// (POST /integrations/{id}/sync)
 	SyncIntegration(w http.ResponseWriter, r *http.Request, id Id)
@@ -1004,6 +1269,158 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCertificateRequests operation middleware
+func (siw *ServerInterfaceWrapper) ListCertificateRequests(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCertificateRequestsParams
+
+	// ------------- Optional query parameter "open" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "open", r.URL.Query(), &params.Open, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "open"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "open", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCertificateRequests(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RequestCertificate operation middleware
+func (siw *ServerInterfaceWrapper) RequestCertificate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params RequestCertificateParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "Idempotency-Key" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("Idempotency-Key")]; found {
+		var IdempotencyKey string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "Idempotency-Key", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "Idempotency-Key", valueList[0], &IdempotencyKey, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "Idempotency-Key", Err: err})
+			return
+		}
+
+		params.IdempotencyKey = &IdempotencyKey
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RequestCertificate(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCertificateRequest operation middleware
+func (siw *ServerInterfaceWrapper) GetCertificateRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCertificateRequest(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideCertificateRequest operation middleware
+func (siw *ServerInterfaceWrapper) DecideCertificateRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideCertificateRequest(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1191,6 +1608,32 @@ func (siw *ServerInterfaceWrapper) GetCertificate(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
+// SetAutomaticRenewal operation middleware
+func (siw *ServerInterfaceWrapper) SetAutomaticRenewal(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetAutomaticRenewal(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SetCertificateOwner operation middleware
 func (siw *ServerInterfaceWrapper) SetCertificateOwner(w http.ResponseWriter, r *http.Request) {
 
@@ -1208,6 +1651,58 @@ func (siw *ServerInterfaceWrapper) SetCertificateOwner(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetCertificateOwner(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetPrivateKey operation middleware
+func (siw *ServerInterfaceWrapper) GetPrivateKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetPrivateKey(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RenewCertificate operation middleware
+func (siw *ServerInterfaceWrapper) RenewCertificate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RenewCertificate(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1446,6 +1941,32 @@ func (siw *ServerInterfaceWrapper) UpdateIntegration(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateIntegration(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListProfiles operation middleware
+func (siw *ServerInterfaceWrapper) ListProfiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListProfiles(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2063,6 +2584,14 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/summary", wrapper.GetCertificateSummary)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/import", wrapper.ImportCertificates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/{id}", wrapper.GetCertificate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/{id}/renew", wrapper.RenewCertificate)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/certificates/{id}/automatic-renewal", wrapper.SetAutomaticRenewal)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/{id}/private-key", wrapper.GetPrivateKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integrations/{id}/profiles", wrapper.ListProfiles)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificate-requests", wrapper.ListCertificateRequests)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificate-requests", wrapper.RequestCertificate)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificate-requests/{id}", wrapper.GetCertificateRequest)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificate-requests/{id}/decision", wrapper.DecideCertificateRequest)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/certificates/{id}/owner", wrapper.SetCertificateOwner)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/locations", wrapper.ListLocations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations", wrapper.AddLocations)
@@ -2121,6 +2650,164 @@ type ListAuditEventsdefaultJSONResponse struct {
 }
 
 func (response ListAuditEventsdefaultJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateRequestsRequestObject struct {
+	Params ListCertificateRequestsParams
+}
+
+type ListCertificateRequestsResponseObject interface {
+	VisitListCertificateRequestsResponse(w http.ResponseWriter) error
+}
+
+type ListCertificateRequests200JSONResponse CertificateRequestPage
+
+func (response ListCertificateRequests200JSONResponse) VisitListCertificateRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCertificateRequestsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListCertificateRequestsdefaultJSONResponse) VisitListCertificateRequestsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestCertificateRequestObject struct {
+	Params RequestCertificateParams
+	Body   *RequestCertificateJSONRequestBody
+}
+
+type RequestCertificateResponseObject interface {
+	VisitRequestCertificateResponse(w http.ResponseWriter) error
+}
+
+type RequestCertificate201JSONResponse CertificateRequest
+
+func (response RequestCertificate201JSONResponse) VisitRequestCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RequestCertificatedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RequestCertificatedefaultJSONResponse) VisitRequestCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateRequestRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetCertificateRequestResponseObject interface {
+	VisitGetCertificateRequestResponse(w http.ResponseWriter) error
+}
+
+type GetCertificateRequest200JSONResponse CertificateRequest
+
+func (response GetCertificateRequest200JSONResponse) VisitGetCertificateRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCertificateRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCertificateRequestdefaultJSONResponse) VisitGetCertificateRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideCertificateRequestRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DecideCertificateRequestJSONRequestBody
+}
+
+type DecideCertificateRequestResponseObject interface {
+	VisitDecideCertificateRequestResponse(w http.ResponseWriter) error
+}
+
+type DecideCertificateRequest200JSONResponse CertificateRequest
+
+func (response DecideCertificateRequest200JSONResponse) VisitDecideCertificateRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideCertificateRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DecideCertificateRequestdefaultJSONResponse) VisitDecideCertificateRequestResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2287,6 +2974,40 @@ func (response GetCertificatedefaultJSONResponse) VisitGetCertificateResponse(w 
 	return err
 }
 
+type SetAutomaticRenewalRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SetAutomaticRenewalJSONRequestBody
+}
+
+type SetAutomaticRenewalResponseObject interface {
+	VisitSetAutomaticRenewalResponse(w http.ResponseWriter) error
+}
+
+type SetAutomaticRenewal204Response struct {
+}
+
+func (response SetAutomaticRenewal204Response) VisitSetAutomaticRenewalResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetAutomaticRenewaldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetAutomaticRenewaldefaultJSONResponse) VisitSetAutomaticRenewalResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SetCertificateOwnerRequestObject struct {
 	Id   Id `json:"id"`
 	Body *SetCertificateOwnerJSONRequestBody
@@ -2310,6 +3031,85 @@ type SetCertificateOwnerdefaultJSONResponse struct {
 }
 
 func (response SetCertificateOwnerdefaultJSONResponse) VisitSetCertificateOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPrivateKeyRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetPrivateKeyResponseObject interface {
+	VisitGetPrivateKeyResponse(w http.ResponseWriter) error
+}
+
+type GetPrivateKey200JSONResponse KeyBundle
+
+func (response GetPrivateKey200JSONResponse) VisitGetPrivateKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetPrivateKeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetPrivateKeydefaultJSONResponse) VisitGetPrivateKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewCertificateRequestObject struct {
+	Id   Id `json:"id"`
+	Body *RenewCertificateJSONRequestBody
+}
+
+type RenewCertificateResponseObject interface {
+	VisitRenewCertificateResponse(w http.ResponseWriter) error
+}
+
+type RenewCertificate201JSONResponse CertificateRequest
+
+func (response RenewCertificate201JSONResponse) VisitRenewCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RenewCertificatedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RenewCertificatedefaultJSONResponse) VisitRenewCertificateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -2576,6 +3376,45 @@ type UpdateIntegrationdefaultJSONResponse struct {
 }
 
 func (response UpdateIntegrationdefaultJSONResponse) VisitUpdateIntegrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProfilesRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type ListProfilesResponseObject interface {
+	VisitListProfilesResponse(w http.ResponseWriter) error
+}
+
+type ListProfiles200JSONResponse []Profile
+
+func (response ListProfiles200JSONResponse) VisitListProfilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListProfilesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListProfilesdefaultJSONResponse) VisitListProfilesResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3467,6 +4306,18 @@ type StrictServerInterface interface {
 	// ListAuditEvents Audit log, newest first
 	// (GET /audit)
 	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
+	// ListCertificateRequests List certificate requests, newest first
+	// (GET /certificate-requests)
+	ListCertificateRequests(ctx context.Context, request ListCertificateRequestsRequestObject) (ListCertificateRequestsResponseObject, error)
+	// RequestCertificate Request a new certificate
+	// (POST /certificate-requests)
+	RequestCertificate(ctx context.Context, request RequestCertificateRequestObject) (RequestCertificateResponseObject, error)
+	// GetCertificateRequest How a request is going
+	// (GET /certificate-requests/{id})
+	GetCertificateRequest(ctx context.Context, request GetCertificateRequestRequestObject) (GetCertificateRequestResponseObject, error)
+	// DecideCertificateRequest Approve or turn down a request
+	// (POST /certificate-requests/{id}/decision)
+	DecideCertificateRequest(ctx context.Context, request DecideCertificateRequestRequestObject) (DecideCertificateRequestResponseObject, error)
 	// ListCertificates Search the certificate inventory
 	// (GET /certificates)
 	ListCertificates(ctx context.Context, request ListCertificatesRequestObject) (ListCertificatesResponseObject, error)
@@ -3479,9 +4330,18 @@ type StrictServerInterface interface {
 	// GetCertificate One certificate and everywhere it has been seen
 	// (GET /certificates/{id})
 	GetCertificate(ctx context.Context, request GetCertificateRequestObject) (GetCertificateResponseObject, error)
+	// SetAutomaticRenewal Renew this certificate before it ends, or stop doing so
+	// (PUT /certificates/{id}/automatic-renewal)
+	SetAutomaticRenewal(ctx context.Context, request SetAutomaticRenewalRequestObject) (SetAutomaticRenewalResponseObject, error)
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(ctx context.Context, request SetCertificateOwnerRequestObject) (SetCertificateOwnerResponseObject, error)
+	// GetPrivateKey Get the private key that was made here for a certificate
+	// (POST /certificates/{id}/private-key)
+	GetPrivateKey(ctx context.Context, request GetPrivateKeyRequestObject) (GetPrivateKeyResponseObject, error)
+	// RenewCertificate Ask the CA for a new certificate with the same names
+	// (POST /certificates/{id}/renew)
+	RenewCertificate(ctx context.Context, request RenewCertificateRequestObject) (RenewCertificateResponseObject, error)
 	// ListDeployments List where platforms say they serve certificates, problems first
 	// (GET /deployments)
 	ListDeployments(ctx context.Context, request ListDeploymentsRequestObject) (ListDeploymentsResponseObject, error)
@@ -3503,6 +4363,9 @@ type StrictServerInterface interface {
 	// UpdateIntegration Change an integration
 	// (PUT /integrations/{id})
 	UpdateIntegration(ctx context.Context, request UpdateIntegrationRequestObject) (UpdateIntegrationResponseObject, error)
+	// ListProfiles What can be requested from a CA
+	// (GET /integrations/{id}/profiles)
+	ListProfiles(ctx context.Context, request ListProfilesRequestObject) (ListProfilesResponseObject, error)
 	// SyncIntegration Sync an integration now
 	// (POST /integrations/{id}/sync)
 	SyncIntegration(ctx context.Context, request SyncIntegrationRequestObject) (SyncIntegrationResponseObject, error)
@@ -3642,6 +4505,124 @@ func (sh *strictHandler) ListAuditEvents(w http.ResponseWriter, r *http.Request,
 	}
 }
 
+// ListCertificateRequests operation middleware
+func (sh *strictHandler) ListCertificateRequests(w http.ResponseWriter, r *http.Request, params ListCertificateRequestsParams) {
+	var request ListCertificateRequestsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCertificateRequests(ctx, request.(ListCertificateRequestsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCertificateRequests")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCertificateRequestsResponseObject); ok {
+		if err := validResponse.VisitListCertificateRequestsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RequestCertificate operation middleware
+func (sh *strictHandler) RequestCertificate(w http.ResponseWriter, r *http.Request, params RequestCertificateParams) {
+	var request RequestCertificateRequestObject
+
+	request.Params = params
+
+	var body RequestCertificateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RequestCertificate(ctx, request.(RequestCertificateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RequestCertificate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RequestCertificateResponseObject); ok {
+		if err := validResponse.VisitRequestCertificateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCertificateRequest operation middleware
+func (sh *strictHandler) GetCertificateRequest(w http.ResponseWriter, r *http.Request, id Id) {
+	var request GetCertificateRequestRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCertificateRequest(ctx, request.(GetCertificateRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCertificateRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCertificateRequestResponseObject); ok {
+		if err := validResponse.VisitGetCertificateRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideCertificateRequest operation middleware
+func (sh *strictHandler) DecideCertificateRequest(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DecideCertificateRequestRequestObject
+
+	request.Id = id
+
+	var body DecideCertificateRequestJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DecideCertificateRequest(ctx, request.(DecideCertificateRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideCertificateRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideCertificateRequestResponseObject); ok {
+		if err := validResponse.VisitDecideCertificateRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListCertificates operation middleware
 func (sh *strictHandler) ListCertificates(w http.ResponseWriter, r *http.Request, params ListCertificatesParams) {
 	var request ListCertificatesRequestObject
@@ -3749,6 +4730,39 @@ func (sh *strictHandler) GetCertificate(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
+// SetAutomaticRenewal operation middleware
+func (sh *strictHandler) SetAutomaticRenewal(w http.ResponseWriter, r *http.Request, id Id) {
+	var request SetAutomaticRenewalRequestObject
+
+	request.Id = id
+
+	var body SetAutomaticRenewalJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetAutomaticRenewal(ctx, request.(SetAutomaticRenewalRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetAutomaticRenewal")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetAutomaticRenewalResponseObject); ok {
+		if err := validResponse.VisitSetAutomaticRenewalResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // SetCertificateOwner operation middleware
 func (sh *strictHandler) SetCertificateOwner(w http.ResponseWriter, r *http.Request, id Id) {
 	var request SetCertificateOwnerRequestObject
@@ -3775,6 +4789,65 @@ func (sh *strictHandler) SetCertificateOwner(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetCertificateOwnerResponseObject); ok {
 		if err := validResponse.VisitSetCertificateOwnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetPrivateKey operation middleware
+func (sh *strictHandler) GetPrivateKey(w http.ResponseWriter, r *http.Request, id Id) {
+	var request GetPrivateKeyRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetPrivateKey(ctx, request.(GetPrivateKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetPrivateKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetPrivateKeyResponseObject); ok {
+		if err := validResponse.VisitGetPrivateKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RenewCertificate operation middleware
+func (sh *strictHandler) RenewCertificate(w http.ResponseWriter, r *http.Request, id Id) {
+	var request RenewCertificateRequestObject
+
+	request.Id = id
+
+	var body RenewCertificateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RenewCertificate(ctx, request.(RenewCertificateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RenewCertificate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RenewCertificateResponseObject); ok {
+		if err := validResponse.VisitRenewCertificateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -3965,6 +5038,32 @@ func (sh *strictHandler) UpdateIntegration(w http.ResponseWriter, r *http.Reques
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateIntegrationResponseObject); ok {
 		if err := validResponse.VisitUpdateIntegrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListProfiles operation middleware
+func (sh *strictHandler) ListProfiles(w http.ResponseWriter, r *http.Request, id Id) {
+	var request ListProfilesRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListProfiles(ctx, request.(ListProfilesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListProfiles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListProfilesResponseObject); ok {
+		if err := validResponse.VisitListProfilesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

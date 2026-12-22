@@ -1,5 +1,5 @@
 // Package hydrantid reads certificates and domain validations from HydrantID
-// Account Certificate Manager. It only reads.
+// Account Certificate Manager. It also requests certificates, if that is turned on.
 // API reference: https://acm.hydrantid.com/api/v2/swagger/
 package hydrantid
 
@@ -26,14 +26,19 @@ var servers = map[string]string{
 var Kind = integrations.Kind{
 	ID:          "hydrantid",
 	Name:        "HydrantID",
-	Description: "Reads issued certificates, revocations and domain validation dates. It changes nothing in HydrantID.",
+	Description: "Reads issued certificates, revocations and domain validation dates. Can also request and renew certificates.",
 	Fields: []integrations.Field{
 		{Name: "environment", Label: "Environment", Options: []string{"production", "staging"}},
 		{Name: "keyId", Label: "API key ID", Help: "Create a key under your user in HydrantID. It sees what that user can see."},
 		{Name: "key", Label: "API key secret", Secret: true},
+		integrations.IssuingField,
 	},
 	Connect: func(s map[string]string) (any, error) {
-		return New(servers[s["environment"]], s["keyId"], s["key"])
+		c, err := New(servers[s["environment"]], s["keyId"], s["key"])
+		if err != nil || s[integrations.IssuingSetting] != integrations.IssuingOn {
+			return c, err
+		}
+		return issuer{c}, nil
 	},
 }
 

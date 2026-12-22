@@ -5,7 +5,8 @@ certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
 teams, roles and an audit log, plus read-only HydrantID, Akamai,
-Cloudflare and Netlify integrations. It does not issue or renew anything yet.
+Cloudflare, Netlify and AWS integrations. It can request and renew HydrantID
+certificates, but does not install them anywhere yet.
 
 ## Try it
 
@@ -30,7 +31,8 @@ first start.
   browser would object to. A failed connection never marks a certificate as gone.
 - **A replaced certificate that is still being served stays visible**, so a
   renewal that was never deployed cannot hide.
-- **Private keys are not stored.** An import that contains one is refused.
+- **Imported private keys are refused.** The only keys stored are those made here
+  for a new certificate, encrypted with the master key.
 
 ## Integrations
 
@@ -50,10 +52,11 @@ a system deletes its credentials and keeps the certificates it found.
 
 Credentials are encrypted before they reach the database, with a key kept in
 the file named by `CLM_MASTER_KEY_FILE`. **Back that file up, separately from the
-database.** Without it, every integration's credentials must be entered again.
+database.** Without it, every integration's credentials must be entered again, and the
+private keys that were made here are lost.
 
-For HydrantID, create an API key for a user who can only read. The key sees the
-certificates that user sees.
+For HydrantID, create an API key for a user who can only read, unless you want to
+request certificates too. The key sees the certificates that user sees.
 
 AWS can be read in three ways:
 
@@ -104,6 +107,34 @@ For Cloudflare, create an API token with Zone Read, and SSL and Certificates
 Read. For Netlify, create a personal access token. Netlify has no read-only
 tokens, so use a user with as little access as possible.
 
+## Requests and renewals
+
+Off until an admin sets **Request and renew certificates** to `on` for an
+integration with a CA. HydrantID is the only such CA for now, and its API key must
+then belong to a user who may request certificates.
+
+| What you do | Who has to approve |
+| --- | --- |
+| Request a new certificate for your own team | Nobody |
+| Renew a certificate that your team owns | Nobody |
+| Renew a certificate of another team | That team, or an operator |
+| Renew a certificate that nobody owns | An operator |
+
+Nobody can approve their own request, operators included. An admin can in an
+emergency, with a reason that goes in the activity log and in an alert.
+
+The private key is made here and only the owning team can download it, or you can
+send your own signing request and keep the key. Keys are deleted 30 days after
+their certificate ends.
+
+With automatic renewal on, a new certificate is requested once the old one counts
+as expiring: in the last third of its life, and at most 30 days before the end.
+Nothing is installed yet, so the old one keeps raising alerts while it is served.
+
+If the connection breaks while a CA is answering, the request is marked as failed
+and never repeated by itself that day, because the CA may have issued the certificate.
+If it did, the next sync finds it and completes the request.
+
 ## Alerts
 
 An admin adds Slack or any other webhook on the Integrations page. Every five
@@ -114,6 +145,7 @@ is no longer a problem. It gets nothing when nothing changed.
 | --- | --- |
 | Certificates | 30, 14, 7, 3 and 1 days before they end, then when they end. Sooner than 30 days for short-lived ones. Also when one in use is revoked |
 | Certificates that a platform renews by itself | Only when the renewal is stuck, or 14 days are left |
+| Renewals from here | When one fails, needs approval, or waits for the CA for more than a day |
 | Domain validations | On the same days as certificates |
 | Hostnames | When the certificate served is wrong, or two checks in a row cannot connect |
 | Integrations | After 6 hours without a complete sync |
@@ -129,13 +161,13 @@ For Slack, create an app with an
 | Role | Can do |
 | --- | --- |
 | Viewer | See everything except users and the activity log |
-| Member | Also import, add hostnames, and hand over certificates their teams own |
-| Operator | Also set the owner of any certificate, start a sync, and read the activity log |
+| Member | Also import, add hostnames, request certificates, and renew, approve or hand over what their teams own |
+| Operator | Also request for any team, approve for any team, set the owner of any certificate, start a sync, and read the activity log |
 | Admin | Also manage users, teams and integrations |
 
 Finding or importing a certificate does not make you its owner. An operator
-assigns the first owner, because owners will be able to change certificates
-once renewals arrive.
+assigns the first owner, because owners can renew
+certificates without asking.
 
 ## Single sign-on
 

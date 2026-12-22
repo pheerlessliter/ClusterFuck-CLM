@@ -104,16 +104,16 @@ func Audit(ctx context.Context, q Querier, actor, action, target string, detail 
 
 // SaveCertificate returns the certificate's id, adding it if its fingerprint is new.
 func SaveCertificate(ctx context.Context, q Querier, c *certs.Certificate) (id uuid.UUID, added bool, err error) {
-	// The no-op update makes the existing row visible to RETURNING; xmax is
+	// The update also makes the existing row visible to RETURNING; xmax is
 	// zero only for a freshly inserted row.
 	err = q.QueryRow(ctx, `
 		INSERT INTO certificates (sha256, name, dns_names, name_key, subject, issuer, serial,
-		                          not_before, not_after, key_type, signature_algorithm, pem)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		ON CONFLICT (sha256) DO UPDATE SET sha256 = EXCLUDED.sha256
+		                          not_before, not_after, key_type, signature_algorithm, pem, public_key)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+		ON CONFLICT (sha256) DO UPDATE SET public_key = EXCLUDED.public_key
 		RETURNING id, xmax = 0`,
 		c.SHA256, c.Name, c.DNSNames, c.NameKey, c.Subject, c.Issuer, c.Serial,
-		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PEM).Scan(&id, &added)
+		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PEM, c.PublicKey).Scan(&id, &added)
 	return id, added, err
 }
 

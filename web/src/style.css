@@ -105,6 +105,9 @@ td:first-child a { font-weight: 600; }
 
 .columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 40px 56px; margin-top: 24px; }
 .columns section > * + * { margin-top: 14px; }
+.columns section > * + h2 { margin-top: 36px; }
+.requests { margin-bottom: 28px; }
+.requests h2 { margin-bottom: 10px; }
 dl { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px 16px; margin: 0; }
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
