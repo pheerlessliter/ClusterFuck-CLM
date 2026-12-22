@@ -113,6 +113,9 @@ type Deployment struct {
 	// Unused means that the platform holds the certificates but serves them
 	// nowhere, so nothing breaks when they end.
 	Unused bool
+	// Installable means that the platform keeps the private key there, and waits
+	// for someone to bring it each new certificate. An Installer can do that.
+	Installable bool
 }
 
 type Renewal struct {
@@ -203,7 +206,7 @@ type Progress struct {
 	Detail     string // what it waits for, or why it failed
 	// CertificateID is the CA's own id. It and PEM are set once issued.
 	CertificateID string
-	PEM           string // the certificate, and maybe its chain after it
+	PEM           string // the certificate, and maybe its chain, in any order
 }
 
 type ProgressState string
@@ -212,6 +215,68 @@ const (
 	ProgressWaiting ProgressState = "waiting"
 	ProgressIssued  ProgressState = "issued"
 	ProgressFailed  ProgressState = "failed"
+)
+
+// InstallingSetting is the setting that lets certificates be installed on a
+// platform. It is off until an admin sets it to InstallingOn.
+const (
+	InstallingSetting = "installing"
+	InstallingOff     = "off"
+	InstallingOn      = "on"
+)
+
+var InstallingField = Field{
+	Name: InstallingSetting, Label: "Install renewed certificates", Options: []string{InstallingOff, InstallingOn},
+	Help: "While this is off, nothing changes on the platform. Turning it on needs credentials that may change certificates.",
+}
+
+// Installer puts certificates on a platform that makes the private keys itself.
+// The place is the ExternalID of a Deployment.
+type Installer interface {
+	// Installation looks up what is going on at a place. It changes nothing.
+	Installation(ctx context.Context, place string) (Installation, error)
+	// Start makes the platform ask for a new certificate.
+	Start(ctx context.Context, place string) error
+	// Upload answers a platform that wants a certificate. All are PEM.
+	Upload(ctx context.Context, place, id, certificate, chain string) error
+	// Accept answers the question of an Installation with yes.
+	Accept(ctx context.Context, place string, i Installation) error
+	// Serving returns the SHA-256 fingerprints, in lowercase hex, of the
+	// certificates that the public gets.
+	Serving(ctx context.Context, place string) ([]string, error)
+}
+
+// Installation is a change under way on a platform.
+type Installation struct {
+	ID     string // empty when idle
+	State  InstallState
+	Detail string // why it failed, or the question
+	// Requests are the signing requests, as PEM, one for each type of key. Any
+	// of them can be answered.
+	Requests []string
+	Question Question
+	// Unguarded means that an upload goes live without a question first.
+	Unguarded bool
+}
+
+type InstallState string
+
+const (
+	InstallIdle    InstallState = "idle"
+	InstallWorking InstallState = "working"
+	InstallWants   InstallState = "wants_certificate"
+	InstallAsks    InstallState = "asks" // see Question
+	InstallFailed  InstallState = "failed"
+)
+
+type Question string
+
+const (
+	AskBefore Question = "before" // a warning before there is a certificate
+	AskAfter  Question = "after"  // a warning about the certificate
+	AskLive   Question = "live"   // it is on a test network, and the public is next
+	// AskLiveWarning is AskLive with a warning.
+	AskLiveWarning Question = "live_warning"
 )
 
 // Unsure is the error for a change that may or may not have happened, so

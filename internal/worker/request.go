@@ -27,22 +27,25 @@ const (
 	minWait, maxWait = 5 * time.Second, 15 * time.Minute
 )
 
-// scheduleRenewals starts a renewal once a certificate counts as expiring. It does
+// scheduleRenewals starts a renewal once a certificate counts as expiring, or
+// once the platform that serves it asks for a new one. It does
 // so at most once a day: after a failure, a sync shows by then whether the CA
 // issued one after all, and a CA with very short certificates is not flooded.
 func (w *Worker) scheduleRenewals(ctx context.Context) error {
 	_, err := w.Store.Exec(ctx, `
-		INSERT INTO certificate_requests (managed_id, renewal, status, requester, replaces_id)
-		SELECT m.id, true, 'queued', $1, c.id
+		INSERT INTO certificate_requests (managed_id, renewal, status, requester, replaces_id, installs, deployment_id)
+		SELECT m.id, true, 'queued', $1, c.id, d.id IS NOT NULL, d.id
 		FROM managed_certificates m JOIN certificates c ON c.id = m.certificate_id
 			JOIN integrations i ON i.id = m.integration_id AND i.enabled AND i.settings ->> $2 = $3
+			LEFT JOIN deployments d ON d.id = install_target(c.id)
 		WHERE m.automatic AND c.revoked_at IS NULL
-			AND c.not_after <= now() + LEAST(interval '30 days', (c.not_after - c.not_before) / 3)
+			AND (c.not_after <= now() + LEAST(interval '30 days', (c.not_after - c.not_before) / 3) OR d.renewal_state = 'needs_action')
 			AND NOT EXISTS (SELECT 1 FROM certificate_requests r WHERE r.managed_id = m.id
 				AND (r.finished_at IS NULL OR r.finished_at > now() - interval '1 day'))
-			-- Someone may have renewed it elsewhere.
-			AND NOT EXISTS (SELECT 1 FROM certificates n WHERE md5(n.name_key) = md5(c.name_key)
-				AND n.not_after > c.not_after AND n.revoked_at IS NULL)
+			-- Someone may have renewed it elsewhere. If it can be installed from
+			-- here, that one still has to be.
+			AND (d.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM certificates n WHERE md5(n.name_key) = md5(c.name_key)
+				AND n.not_after > c.not_after AND n.revoked_at IS NULL))
 		ON CONFLICT DO NOTHING`, Automatic, integrations.IssuingSetting, integrations.IssuingOn)
 	return err
 }
@@ -62,6 +65,16 @@ type request struct {
 	ExternalID    *string
 	SentAt        *time.Time
 	Replaces      *string // the CA's id of the current certificate
+	Installs      bool
+	Deployment    *uuid.UUID
+	Change        *string
+	StartedAt     *time.Time
+	UploadedAt    *time.Time
+	StepAt        time.Time
+	Accepted      string
+	GoesLive      bool
+	Certificate   *uuid.UUID // the new one
+	Chain         string
 }
 
 // certificateRequest takes a request one step further.
@@ -70,7 +83,8 @@ func (w *Worker) certificateRequest(ctx context.Context, j job) error {
 		SELECT r.id, m.id, r.renewal, r.status, m.names, m.key_type, m.integration_id, m.profile, m.fields, m.owner_team_id,
 			r.csr, r.public_key, r.external_id, r.sent_at,
 			(SELECT external_id FROM sightings s WHERE s.certificate_id = m.certificate_id AND s.integration_id = m.integration_id
-				AND s.external_id IS NOT NULL LIMIT 1)
+				AND s.external_id IS NOT NULL LIMIT 1),
+			r.installs, r.deployment_id, r.change_id, r.started_at, r.uploaded_at, r.step_at, r.accepted, m.goes_live, r.certificate_id, r.chain
 		FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id WHERE r.id = $1`, *j.RequestID)
 	if err != nil {
 		return err
@@ -81,7 +95,14 @@ func (w *Worker) certificateRequest(ctx context.Context, j job) error {
 	}
 	switch r.Status {
 	case "queued":
+		if r.Installs && r.CSR == nil {
+			return w.prepare(ctx, j, r)
+		}
 		return w.send(ctx, j, r)
+	case "preparing":
+		return w.prepare(ctx, j, r)
+	case "installing":
+		return w.install(ctx, j, r)
 	case "sending":
 		return w.fail(ctx, j, r, "The server stopped while it was asking the CA. "+maybeIssued)
 	case "waiting":
@@ -125,7 +146,7 @@ func (w *Worker) send(ctx context.Context, j job, r request) error {
 	}
 	order.CSR = *r.CSR
 	// From here on, this is asked at most once.
-	tag, err := w.Store.Exec(ctx, `UPDATE certificate_requests SET status = 'sending', sent_at = now() WHERE id = $1 AND status = 'queued'
+	tag, err := w.Store.Exec(ctx, `UPDATE certificate_requests SET status = 'sending', sent_at = now(), step_at = now() WHERE id = $1 AND status = 'queued'
 		AND EXISTS (SELECT 1 FROM jobs WHERE id = $2 AND status = 'running' AND attempts = $3)`, r.ID, j.ID, j.Attempts)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
@@ -144,7 +165,7 @@ func (w *Worker) send(ctx context.Context, j job, r request) error {
 		return w.fail(ask, j, r, p.Detail)
 	}
 	return w.finish(ask, j, func(tx pgx.Tx) error {
-		_, err := tx.Exec(ask, `UPDATE certificate_requests SET status = 'waiting', external_id = $2, detail = $3, next_try_at = now() + $4::interval
+		_, err := tx.Exec(ask, `UPDATE certificate_requests SET status = 'waiting', external_id = $2, detail = $3, step_at = now(), next_try_at = now() + $4::interval
 			WHERE id = $1`, r.ID, p.ExternalID, p.Detail, minWait)
 		return err
 	})
@@ -198,6 +219,7 @@ func (w *Worker) collect(ctx context.Context, j job, r request) error {
 
 // issued splits what the CA sent, and checks that it answers the request.
 func issued(text, publicKey string) (cert *certs.Certificate, chain string, err error) {
+	found := false
 	for data := []byte(text); ; {
 		var block *pem.Block
 		if block, data = pem.Decode(data); block == nil {
@@ -206,32 +228,40 @@ func issued(text, publicKey string) (cert *certs.Certificate, chain string, err 
 		if block.Type != "CERTIFICATE" {
 			continue
 		}
-		if cert != nil {
-			chain += string(pem.EncodeToMemory(block))
-			continue
-		}
 		parsed, err := x509.ParseCertificate(block.Bytes)
 		if err != nil {
 			return nil, "", fmt.Errorf("The certificate from the CA could not be read: %w", err)
 		}
-		cert = certs.FromX509(parsed)
+		found = true
+		if c := certs.FromX509(parsed); c.PublicKey == publicKey {
+			cert = c
+		} else {
+			chain += string(pem.EncodeToMemory(block))
+		}
 	}
-	if cert == nil {
+	if !found {
 		return nil, "", errors.New("The CA said that it issued the certificate, but did not send it")
 	}
-	if cert.PublicKey != publicKey {
+	if cert == nil {
 		return nil, "", errors.New("The CA sent a certificate for another key")
 	}
 	return cert, chain, nil
 }
 
 // settle marks the request that a certificate answers as issued, if there is
-// one. A sync also calls it, for requests whose answer was lost.
+// one. A sync also calls it, for requests whose answer was lost. If it is to be
+// installed, that comes next.
 func settle(ctx context.Context, tx pgx.Tx, id uuid.UUID, c *certs.Certificate) error {
 	var managed uuid.UUID
 	var requester string
-	err := tx.QueryRow(ctx, `UPDATE certificate_requests SET status = 'issued', certificate_id = $1, detail = '', finished_at = now()
-		WHERE public_key = $2 AND status IN ('waiting', 'failed') RETURNING managed_id, requester`, id, c.PublicKey).Scan(&managed, &requester)
+	var installs bool
+	err := tx.QueryRow(ctx, `UPDATE certificate_requests SET certificate_id = $1, step_at = now(), next_try_at = now(),
+			status = CASE WHEN NOT installs THEN 'issued' WHEN status = 'waiting' THEN 'installing' ELSE status END,
+			detail = CASE WHEN installs AND status = 'failed' THEN 'The CA did issue the certificate, but it is not installed. Renewing again installs it' ELSE '' END,
+			finished_at = CASE WHEN installs AND status = 'waiting' THEN NULL ELSE now() END
+		WHERE id = (SELECT id FROM certificate_requests WHERE public_key = $2 AND status IN ('waiting', 'failed')
+			AND (NOT installs OR certificate_id IS NULL) ORDER BY created_at DESC LIMIT 1)
+		RETURNING managed_id, requester, installs`, id, c.PublicKey).Scan(&managed, &requester, &installs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -242,16 +272,18 @@ func settle(ctx context.Context, tx pgx.Tx, id uuid.UUID, c *certs.Certificate) 
 		WHERE certificates.id = $1 AND m.id = $2 AND certificates.owner_team_id IS NULL`, id, managed); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE managed_certificates SET certificate_id = $1 WHERE id = $2
-		AND NOT EXISTS (SELECT 1 FROM certificates WHERE id = certificate_id AND not_after > $3)`, id, managed, c.NotAfter); err != nil {
-		return err
+	if !installs {
+		if _, err := tx.Exec(ctx, `UPDATE managed_certificates SET certificate_id = $1 WHERE id = $2
+			AND NOT EXISTS (SELECT 1 FROM certificates WHERE id = certificate_id AND not_after > $3)`, id, managed, c.NotAfter); err != nil {
+			return err
+		}
 	}
 	return store.Audit(ctx, tx, requester, "certificate.issued", c.Name, map[string]any{"sha256": c.SHA256})
 }
 
 func (w *Worker) fail(ctx context.Context, j job, r request, why string) error {
 	return w.finish(ctx, j, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE certificate_requests SET status = 'failed', detail = $2, finished_at = now()
+		if _, err := tx.Exec(ctx, `UPDATE certificate_requests SET status = 'failed', detail = $2, step_at = now(), finished_at = now()
 			WHERE id = $1 AND finished_at IS NULL`, r.ID, why); err != nil {
 			return err
 		}

@@ -9,7 +9,7 @@ type Request = Schemas["CertificateRequest"];
 type KeyType = Schemas["KeyType"];
 
 const keyTypes: KeyType[] = ["ECDSA P-256", "ECDSA P-384", "RSA 2048", "RSA 3072", "RSA 4096"];
-const moving = (r?: Request | null) => !!r && ["queued", "sending", "waiting"].includes(r.status);
+const moving = (r?: Request | null) => !!r && ["queued", "preparing", "sending", "waiting", "installing"].includes(r.status);
 
 const refresh = () =>
   Promise.all(["requests", "certificates"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
@@ -52,15 +52,21 @@ export function OpenRequests() {
 
 function RequestState({ request: r }: { request: Request }) {
   const [deciding, setDeciding] = useState<"approve" | "reject" | null>(null);
+  const platform = r.installsOn?.split(": ")[0] ?? "the platform";
   const [tone, label] = {
     needs_approval: ["expiring", "Waiting for approval"],
-    queued: ["replaced", "About to ask the CA"],
+    queued: ["replaced", "About to start"],
+    preparing: ["replaced", `${platform} is preparing the renewal`],
     sending: ["replaced", "Asking the CA"],
     waiting: ["replaced", `Waiting for ${r.integration ?? "the CA"}`],
+    installing: ["replaced", `Installing on ${platform}`],
+    needs_go_ahead: ["expiring", "Waiting for a go-ahead"],
     issued: ["valid", "Issued"],
+    installed: ["valid", "Installed"],
     failed: ["expired", "Failed"],
     rejected: ["replaced", r.decidedBy === r.requester ? "Withdrawn" : "Turned down"],
   }[r.status] as [string, string];
+  const goAhead = r.status === "needs_go_ahead";
   return (
     <>
       <small>
@@ -70,6 +76,7 @@ function RequestState({ request: r }: { request: Request }) {
       <small>
         {r.renewal ? "Renewal" : "New certificate"}, {r.requester === "Automatic renewal" ? "started automatically" : `asked for by ${r.requester}`}{" "}
         {fromNow(r.createdAt)}
+        {r.installsOn && `. For ${r.installsOn}`}
         {r.owner && `. Owner: ${r.owner.name}`}
         {r.status === "rejected" && r.decidedBy !== r.requester && `. Turned down by ${r.decidedBy}`}
         {r.status === "rejected" && r.decisionNote && `: ${r.decisionNote}`}
@@ -78,11 +85,11 @@ function RequestState({ request: r }: { request: Request }) {
         <span className="actions">
           {r.canApprove && (
             <button type="button" className="primary" onClick={() => setDeciding("approve")}>
-              Approve
+              {goAhead ? "Go ahead" : "Approve"}
             </button>
           )}
           <button type="button" onClick={() => setDeciding("reject")}>
-            {r.canWithdraw ? "Withdraw" : "Turn down"}
+            {goAhead ? "Not now" : r.canWithdraw ? "Withdraw" : "Turn down"}
           </button>
         </span>
       )}
@@ -103,7 +110,10 @@ function DecisionDialog({ request: r, approve, onClose }: { request: Request; ap
       onClose();
     },
   });
-  const verb = approve ? "Approve" : r.canWithdraw ? "Withdraw" : "Turn down";
+  const goAhead = r.status === "needs_go_ahead";
+  const verb = goAhead
+    ? approve ? "Go ahead with" : "Stop"
+    : approve ? "Approve" : r.canWithdraw ? "Withdraw" : "Turn down";
   const alone = approve && r.needsReason;
   return (
     <Dialog title={`${verb} the renewal of ${r.names[0]}`} onClose={onClose}>
@@ -119,8 +129,23 @@ function DecisionDialog({ request: r, approve, onClose }: { request: Request; ap
             reason goes in the activity log and in an alert.
           </p>
         )}
-        {approve && !alone && <p>{r.requester} gets a new certificate for these names. Nothing is installed yet.</p>}
-        {!(r.canWithdraw && !approve) && (
+        {goAhead && <p>{r.detail}</p>}
+        {goAhead && r.certificateId && approve && (
+          <p>
+            <Link to={`/certificates/${r.certificateId}`}>See the new certificate</Link>
+          </p>
+        )}
+        {goAhead && !approve && (
+          <p>Nothing more happens from here, and the old certificate stays in use. Renewing again carries on from this point.</p>
+        )}
+        {!goAhead && approve && !alone && (
+          <p>
+            {r.installsOn
+              ? `The CA issues a new certificate for these names, and it is installed on ${r.installsOn}.`
+              : `${r.requester} gets a new certificate for these names. Nothing is installed yet.`}
+          </p>
+        )}
+        {!(r.canWithdraw && !approve) && !(goAhead && approve) && (
           <label>
             {alone ? "Reason" : "Note (optional)"}
             <input required={alone} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
@@ -128,7 +153,7 @@ function DecisionDialog({ request: r, approve, onClose }: { request: Request; ap
         )}
         <ErrorNote error={run.error} />
         <button className={alone ? "danger" : "primary"} disabled={run.isPending}>
-          {alone ? "Approve my own request" : verb}
+          {alone ? "Approve my own request" : goAhead ? (approve ? "Go ahead" : "Stop") : verb}
         </button>
       </form>
     </Dialog>
@@ -325,7 +350,7 @@ export function Renewal({ detail }: { detail: Schemas["CertificateDetail"] }) {
   const { certificate: c, renewal: r } = detail;
   const [asking, setAsking] = useState(false);
   const running = moving(r.request);
-  const undecided = r.request?.status === "needs_approval";
+  const undecided = r.request?.status === "needs_approval" || r.request?.status === "needs_go_ahead";
   // The page of a certificate follows its own renewal.
   useEffect(() => {
     if (!running && !undecided) return;
@@ -334,11 +359,11 @@ export function Renewal({ detail }: { detail: Schemas["CertificateDetail"] }) {
     return () => clearInterval(timer);
   }, [running, undecided, c.id]);
   const automatic = useMutation({
-    mutationFn: (on: boolean) =>
+    mutationFn: (body: { automatic: boolean; goesLive?: boolean }) =>
       call(
         api.PUT("/certificates/{id}/automatic-renewal", {
           params: { path: { id: c.id } },
-          body: { automatic: on },
+          body,
         }),
       ),
     onSuccess: refresh,
@@ -353,18 +378,32 @@ export function Renewal({ detail }: { detail: Schemas["CertificateDetail"] }) {
       ) : !r.available ? (
         <p className="muted">{r.reason}.</p>
       ) : r.canChange ? (
-        <label className="check">
-          <input
-            type="checkbox"
-            checked={r.automatic}
-            disabled={automatic.isPending}
-            onChange={(e) => automatic.mutate(e.target.checked)}
-          />
-          Renew automatically before it ends
-        </label>
+        <>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={r.automatic}
+              disabled={automatic.isPending}
+              onChange={(e) => automatic.mutate({ automatic: e.target.checked })}
+            />
+            Renew automatically before it ends
+          </label>
+          {r.installsOn && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={r.goesLive}
+                disabled={automatic.isPending}
+                onChange={(e) => automatic.mutate({ automatic: r.automatic, goesLive: e.target.checked })}
+              />
+              Go live without asking, unless there is a warning
+            </label>
+          )}
+        </>
       ) : (
         <p>{r.automatic ? "Renewed automatically before it ends." : "Not renewed automatically."}</p>
       )}
+      {r.available && r.installsOn && <p>Renewals are installed on {r.installsOn}.</p>}
       <ErrorNote error={automatic.error} />
       {r.request && (
         <ul className="rows">
@@ -410,8 +449,12 @@ function RenewDialog({ detail, onClose }: { detail: Schemas["CertificateDetail"]
         }}
       >
         <p>
-          The CA issues a new certificate with the same names. Nothing changes where this one is served until the new
-          one is installed there.
+          The CA issues a new certificate with the same names.{" "}
+          {r.installsOn && !own
+            ? `It is installed on ${r.installsOn}, which makes the private key. ${
+                r.goesLive ? "It goes live without asking, unless there is a warning." : "You are asked before it goes live."
+              }`
+            : "Nothing changes where this one is served until the new one is installed there."}
         </p>
         {r.needsApproval && (
           <p>
@@ -421,7 +464,7 @@ function RenewDialog({ detail, onClose }: { detail: Schemas["CertificateDetail"]
         )}
         <label className="check">
           <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} />
-          Use my own signing request, instead of a key made here
+          {r.installsOn ? "Use my own signing request, and install it myself" : "Use my own signing request, instead of a key made here"}
         </label>
         {own && (
           <label>

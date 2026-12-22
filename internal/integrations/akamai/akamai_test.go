@@ -24,10 +24,15 @@ func TestAuthorization(t *testing.T) {
 		"/testapi/v1/t1?p1=1&p2=2": "hKDH1UlnQySSHjvIcZpDMbQHihTQ0XyVAKZaApabdeA=",
 	} {
 		r, _ := http.NewRequest("GET", "https://akaa-baseurl-xxxxxxxxxxx-xxxxxxxxxxxxx.luna.akamaiapis.net"+path, nil)
-		got := c.authorization(r, "20140321T19:34:21+0000", "nonce-xx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+		got := c.authorization(r, nil, "20140321T19:34:21+0000", "nonce-xx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
 		if !strings.HasSuffix(got, "signature="+want) {
 			t.Errorf("%s: got %s", path, got)
 		}
+	}
+	r, _ := http.NewRequest("POST", "https://akaa-baseurl-xxxxxxxxxxx-xxxxxxxxxxxxx.luna.akamaiapis.net/testapi/v1/t3", nil)
+	got := c.authorization(r, []byte(strings.Repeat("data", 8)), "20140321T19:34:21+0000", "nonce-xx-xxxx-xxxx-xxxx-xxxxxxxxxxxx")
+	if !strings.HasSuffix(got, "signature=hXm4iCxtpN22m4cbZb4lVLW5rhX8Ca82vCFqXzSTPe4=") {
+		t.Errorf("POST: got %s", got)
 	}
 }
 

@@ -204,8 +204,8 @@ export interface paths {
         /**
          * Ask the CA for a new certificate with the same names
          * @description Starts at once if your team owns the certificate. Otherwise it waits for
-         *     the owning team or an operator. The new certificate is not installed
-         *     anywhere.
+         *     the owning team or an operator. If an integration can install it where the
+         *     old one is served, that follows, and `installsOn` says where.
          */
         post: operations["renewCertificate"];
         delete?: never;
@@ -225,7 +225,7 @@ export interface paths {
         /**
          * Renew this certificate before it ends, or stop doing so
          * @description For the owning team and admins. A renewal starts once the certificate
-         *     counts as `expiring`. The key of the new certificate is made here.
+         *     counts as `expiring`, or once the platform that serves it asks for a new one.
          */
         put: operations["setAutomaticRenewal"];
         post?: never;
@@ -328,6 +328,9 @@ export interface paths {
          * @description For the owning team and operators, but not for whoever made the request,
          *     who can only withdraw it. In an emergency an admin can approve their own
          *     request with a reason, which sends an alert.
+         *
+         *     For a request with the status `needs_go_ahead`, this answers the question
+         *     in `detail`. The owning team and operators can, whoever started it.
          */
         post: operations["decideCertificateRequest"];
         delete?: never;
@@ -846,10 +849,13 @@ export interface components {
             /** @description False for the first certificate with these names */
             renewal: boolean;
             /**
-             * @description `waiting` means that the CA has it
+             * @description `preparing` means that the platform makes the key, `waiting` that the
+             *     CA has the request, `installing` that the platform has the certificate
+             *     or gets it next, and `needs_go_ahead` that it asks something first. It
+             *     ends as `installed` if `installsOn` is set, and as `issued` if not.
              * @enum {string}
              */
-            status: "needs_approval" | "queued" | "sending" | "waiting" | "issued" | "failed" | "rejected";
+            status: "needs_approval" | "queued" | "preparing" | "sending" | "waiting" | "installing" | "needs_go_ahead" | "issued" | "installed" | "failed" | "rejected";
             /** @description What it waits for, or why it failed. Can be empty */
             detail: string;
             requester: string;
@@ -857,6 +863,11 @@ export interface components {
             decisionNote: string;
             /** @description Name of the integration with the CA. Null if it was removed */
             integration: string | null;
+            /**
+             * @description Where the new certificate gets installed. Null if you have to do that yourself
+             * @example Akamai: www.example.com
+             */
+            installsOn: string | null;
             /** @description Empty if the certificate was first made elsewhere */
             profile: string;
             owner: {
@@ -898,6 +909,10 @@ export interface components {
             /** @description Why not. Empty if it can */
             reason: string;
             automatic: boolean;
+            /** @description Where a renewal gets installed. Null if you have to do that yourself */
+            installsOn: string | null;
+            /** @description Whether it goes live there without asking first */
+            goesLive: boolean;
             /** @description Whether you may turn automatic renewal on or off */
             canChange: boolean;
             /** @description Whether a renewal that you start waits for someone else */
@@ -1497,6 +1512,8 @@ export interface operations {
             content: {
                 "application/json": {
                     automatic: boolean;
+                    /** @description Whether to put new certificates live without asking first. A warning from the platform still asks. Leave it out to keep it as it is */
+                    goesLive?: boolean;
                 };
             };
         };

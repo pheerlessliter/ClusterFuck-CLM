@@ -237,11 +237,12 @@ func (c issuer) Progress(ctx context.Context, id string) (integrations.Progress,
 	if s.CertificateID == "" {
 		return out, nil // not ready to collect yet
 	}
-	var d detail
-	if err := c.call(ctx, "GET", "/certificates/"+url.PathEscape(s.CertificateID), nil, &d); err != nil {
+	// Only this has the intermediate certificates too.
+	var text []byte
+	if err := c.rest.Call(ctx, "GET", "/certificates/"+url.PathEscape(s.CertificateID)+"/pem?chain=true", "application/x-pem-file", nil, &text); err != nil {
 		return out, fmt.Errorf("the certificate was issued but could not be collected: %w", err)
 	}
-	out.State, out.CertificateID, out.PEM = integrations.ProgressIssued, s.CertificateID, d.PEM
+	out.State, out.CertificateID, out.PEM = integrations.ProgressIssued, s.CertificateID, string(text)
 	return out, nil
 }
 

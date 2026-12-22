@@ -35,6 +35,8 @@ type fakeCA struct {
 	orders []integrations.Order
 	refuse error // what Request returns, after it has kept the order
 	answer func(integrations.Order) integrations.Progress
+
+	platform fakePlatform
 }
 
 func (f *fakeCA) set(change func()) {
@@ -50,8 +52,12 @@ func (f *fakeCA) kind() integrations.Kind {
 			{Name: "region", Label: "Region", Options: []string{"us", "eu"}},
 			{Name: "key", Label: "Key", Secret: true},
 			integrations.IssuingField,
+			integrations.InstallingField,
 		},
 		Connect: func(s map[string]string) (any, error) {
+			if s[integrations.InstallingSetting] == integrations.InstallingOn {
+				return fakeInstaller{fakeIssuer{fakeClient{f, s["key"]}}}, nil
+			}
 			if s[integrations.IssuingSetting] == integrations.IssuingOn {
 				return fakeIssuer{fakeClient{f, s["key"]}}, nil
 			}
