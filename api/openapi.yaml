@@ -18,6 +18,9 @@ tags:
   - name: Certificates
   - name: Locations
   - name: Domains
+  - name: Requests
+  - name: Replacements
+  - name: Workflows
   - name: Integrations
   - name: Access
   - name: System
@@ -471,14 +474,73 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/CertificateRequest" }
         default: { $ref: "#/components/responses/Error" }
-  /certificates/{id}/automatic-renewal:
+  /workflows:
+    get:
+      operationId: listWorkflows
+      tags: [Workflows]
+      summary: The ways to renew a certificate
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Workflow" } }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: addWorkflow
+      tags: [Workflows]
+      summary: Add a workflow
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowInput" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Error" }
+  /workflows/{id}:
     put:
-      operationId: setAutomaticRenewal
-      tags: [Requests]
-      summary: Renew this certificate before it ends, or stop doing so
+      operationId: updateWorkflow
+      tags: [Workflows]
+      summary: Change a workflow
+      description: Applies to renewals that are under way too.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/WorkflowInput" }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Workflow" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeWorkflow
+      tags: [Workflows]
+      summary: Remove a workflow that no certificate uses
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /workflows/{id}/team:
+    post:
+      operationId: useWorkflowForTeam
+      tags: [Workflows]
+      summary: Use a workflow for all current certificates of a team
       description: |
-        For the owning team and admins. A renewal starts once the certificate
-        counts as `expiring`, or once the platform that serves it asks for a new one.
+        For members of the team and admins. Leaves out certificates that cannot be
+        renewed from here, and those whose workflow only admins may change.
       x-min-role: member
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
@@ -487,10 +549,38 @@ paths:
           application/json:
             schema:
               type: object
-              required: [automatic]
+              required: [teamId]
               properties:
-                automatic: { type: boolean }
-                goesLive: { type: boolean, description: "Whether to put new certificates live without asking first. A warning from the platform still asks. Leave it out to keep it as it is" }
+                teamId: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changed, skipped]
+                properties:
+                  changed: { type: integer }
+                  skipped: { type: integer }
+        default: { $ref: "#/components/responses/Error" }
+  /certificates/{id}/workflow:
+    put:
+      operationId: setCertificateWorkflow
+      tags: [Workflows]
+      summary: Choose how a certificate gets renewed
+      description: For the owning team and admins.
+      x-min-role: member
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [workflowId]
+              properties:
+                workflowId: { type: string, format: uuid }
       responses:
         "204": { description: Changed }
         default: { $ref: "#/components/responses/Error" }
@@ -576,7 +666,7 @@ paths:
                 keyType: { $ref: "#/components/schemas/KeyType" }
                 csr: { type: string, maxLength: 20000, description: "PEM. Leave it out to have the key made and stored here" }
                 fields: { type: object, maxProperties: 50, additionalProperties: { type: string, maxLength: 1000 }, description: Values for the fields of the profile }
-                automatic: { type: boolean, description: Renew it before it ends. Not possible with a CSR }
+                workflowId: { type: string, format: uuid, description: "How it gets renewed later. The default one if left out. With a CSR, not one that starts by itself" }
       responses:
         "201":
           description: Created
@@ -1380,9 +1470,55 @@ components:
         label: { type: string }
         options: { type: array, items: { type: string }, description: "If not empty, the only values allowed" }
         required: { type: boolean }
+    WorkflowStep:
+      type: string
+      enum: [start, approval, issue, go_ahead, live, hand_over]
+      description: |
+        `go_ahead` and `live` are for certificates that get installed from here.
+        `hand_over` takes their place if the owners install it themselves.
+    RequestStep:
+      type: object
+      required: [step, state]
+      properties:
+        step: { $ref: "#/components/schemas/WorkflowStep" }
+        state:
+          type: string
+          enum: [done, not_needed, current, ahead, failed, stopped]
+          description: "`current` can mean that it waits for a person, see `status`"
+    LiveHours:
+      type: object
+      required: [days, from, to, zone]
+      properties:
+        days: { type: array, minItems: 1, maxItems: 7, items: { type: integer, minimum: 0, maximum: 6 }, description: "The days on which the hours begin. 0 is Sunday" }
+        from: { type: string, example: "22:00" }
+        to: { type: string, example: "04:00", description: "On the next day, if it is not after `from`" }
+        zone: { type: string, example: Europe/Berlin }
+    WorkflowInput:
+      type: object
+      required: [name, automatic, startDays, secondPerson, goesLive, liveHours, adminOnly, isDefault]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 80 }
+        automatic: { type: boolean, description: "Whether renewals start by themselves. They also start once the platform that serves the certificate asks for a new one" }
+        startDays: { type: integer, nullable: true, minimum: 1, maximum: 90, description: "How long before the end they start, but never before half of its life is over. Null means once it counts as `expiring`" }
+        secondPerson: { type: boolean, description: "Whether someone else has to approve each renewal, even if your team owns the certificate" }
+        goesLive: { type: boolean, description: "Whether new certificates go live without asking first. A warning still asks" }
+        liveHours:
+          nullable: true
+          description: The only hours for going live. Null means any time
+          allOf: [{ $ref: "#/components/schemas/LiveHours" }]
+        adminOnly: { type: boolean, description: Whether only admins can put certificates in or take them out }
+        isDefault: { type: boolean, description: "Whether it is for certificates without a workflow of their own. That one cannot start by itself" }
+    Workflow:
+      allOf:
+        - $ref: "#/components/schemas/WorkflowInput"
+        - type: object
+          required: [id, certificates]
+          properties:
+            id: { type: string, format: uuid }
+            certificates: { type: integer, description: How many certificates it was chosen for }
     CertificateRequest:
       type: object
-      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, installsOn, replacementId, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason]
+      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, installsOn, replacementId, workflow, steps, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason]
       properties:
         id: { type: string, format: uuid }
         names: { type: array, items: { type: string } }
@@ -1401,6 +1537,11 @@ components:
         decisionNote: { type: string }
         integration: { type: string, nullable: true, description: "Name of the integration with the CA. Null if it was removed" }
         replacementId: { type: string, format: uuid, nullable: true, description: The replacement of many certificates that this belongs to }
+        workflow: { type: string, description: Name of the workflow }
+        steps:
+          type: array
+          description: Where it is in the workflow
+          items: { $ref: "#/components/schemas/RequestStep" }
         installsOn: { type: string, nullable: true, example: "Akamai: www.example.com", description: "Where the new certificate gets installed. Null if you have to do that yourself" }
         profile: { type: string, description: Empty if the certificate was first made elsewhere }
         owner:
@@ -1427,14 +1568,13 @@ components:
         total: { type: integer }
     CertificateRenewal:
       type: object
-      required: [available, reason, automatic, installsOn, goesLive, canChange, needsApproval, newerId, request, keyStored, canGetKey]
+      required: [available, reason, workflow, installsOn, canChange, needsApproval, newerId, request, keyStored, canGetKey]
       properties:
         available: { type: boolean, description: Whether it can be renewed from here }
         reason: { type: string, description: Why not. Empty if it can }
-        automatic: { type: boolean }
+        workflow: { $ref: "#/components/schemas/Workflow" }
         installsOn: { type: string, nullable: true, description: "Where a renewal gets installed. Null if you have to do that yourself" }
-        goesLive: { type: boolean, description: Whether it goes live there without asking first }
-        canChange: { type: boolean, description: Whether you may turn automatic renewal on or off }
+        canChange: { type: boolean, description: Whether you may choose another workflow }
         needsApproval: { type: boolean, description: Whether a renewal that you start waits for someone else }
         newerId: { type: string, format: uuid, nullable: true, description: The certificate that this one was renewed with }
         request:

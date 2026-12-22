@@ -371,7 +371,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/certificates/{id}/automatic-renewal": {
+    "/workflows": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The ways to renew a certificate */
+        get: operations["listWorkflows"];
+        put?: never;
+        /** Add a workflow */
+        post: operations["addWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{id}": {
         parameters: {
             query?: never;
             header?: never;
@@ -380,11 +398,52 @@ export interface paths {
         };
         get?: never;
         /**
-         * Renew this certificate before it ends, or stop doing so
-         * @description For the owning team and admins. A renewal starts once the certificate
-         *     counts as `expiring`, or once the platform that serves it asks for a new one.
+         * Change a workflow
+         * @description Applies to renewals that are under way too.
          */
-        put: operations["setAutomaticRenewal"];
+        put: operations["updateWorkflow"];
+        post?: never;
+        /** Remove a workflow that no certificate uses */
+        delete: operations["removeWorkflow"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/workflows/{id}/team": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Use a workflow for all current certificates of a team
+         * @description For members of the team and admins. Leaves out certificates that cannot be
+         *     renewed from here, and those whose workflow only admins may change.
+         */
+        post: operations["useWorkflowForTeam"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/certificates/{id}/workflow": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Choose how a certificate gets renewed
+         * @description For the owning team and admins.
+         */
+        put: operations["setCertificateWorkflow"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1117,6 +1176,56 @@ export interface components {
             options: string[];
             required: boolean;
         };
+        /**
+         * @description `go_ahead` and `live` are for certificates that get installed from here.
+         *     `hand_over` takes their place if the owners install it themselves.
+         * @enum {string}
+         */
+        WorkflowStep: "start" | "approval" | "issue" | "go_ahead" | "live" | "hand_over";
+        RequestStep: {
+            step: components["schemas"]["WorkflowStep"];
+            /**
+             * @description `current` can mean that it waits for a person, see `status`
+             * @enum {string}
+             */
+            state: "done" | "not_needed" | "current" | "ahead" | "failed" | "stopped";
+        };
+        LiveHours: {
+            /** @description The days on which the hours begin. 0 is Sunday */
+            days: number[];
+            /** @example 22:00 */
+            from: string;
+            /**
+             * @description On the next day, if it is not after `from`
+             * @example 04:00
+             */
+            to: string;
+            /** @example Europe/Berlin */
+            zone: string;
+        };
+        WorkflowInput: {
+            name: string;
+            /** @description Whether renewals start by themselves. They also start once the platform that serves the certificate asks for a new one */
+            automatic: boolean;
+            /** @description How long before the end they start, but never before half of its life is over. Null means once it counts as `expiring` */
+            startDays: number | null;
+            /** @description Whether someone else has to approve each renewal, even if your team owns the certificate */
+            secondPerson: boolean;
+            /** @description Whether new certificates go live without asking first. A warning still asks */
+            goesLive: boolean;
+            /** @description The only hours for going live. Null means any time */
+            liveHours: components["schemas"]["LiveHours"] | null;
+            /** @description Whether only admins can put certificates in or take them out */
+            adminOnly: boolean;
+            /** @description Whether it is for certificates without a workflow of their own. That one cannot start by itself */
+            isDefault: boolean;
+        };
+        Workflow: components["schemas"]["WorkflowInput"] & {
+            /** Format: uuid */
+            id: string;
+            /** @description How many certificates it was chosen for */
+            certificates: number;
+        };
         CertificateRequest: {
             /** Format: uuid */
             id: string;
@@ -1143,6 +1252,10 @@ export interface components {
              * @description The replacement of many certificates that this belongs to
              */
             replacementId: string | null;
+            /** @description Name of the workflow */
+            workflow: string;
+            /** @description Where it is in the workflow */
+            steps: components["schemas"]["RequestStep"][];
             /**
              * @description Where the new certificate gets installed. Null if you have to do that yourself
              * @example Akamai: www.example.com
@@ -1188,12 +1301,10 @@ export interface components {
             available: boolean;
             /** @description Why not. Empty if it can */
             reason: string;
-            automatic: boolean;
+            workflow: components["schemas"]["Workflow"];
             /** @description Where a renewal gets installed. Null if you have to do that yourself */
             installsOn: string | null;
-            /** @description Whether it goes live there without asking first */
-            goesLive: boolean;
-            /** @description Whether you may turn automatic renewal on or off */
+            /** @description Whether you may choose another workflow */
             canChange: boolean;
             /** @description Whether a renewal that you start waits for someone else */
             needsApproval: boolean;
@@ -2021,7 +2132,101 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    setAutomaticRenewal: {
+    listWorkflows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    addWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowInput"];
+            };
+        };
+        responses: {
+            /** @description Added */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkflowInput"];
+            };
+        };
+        responses: {
+            /** @description Changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workflow"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    removeWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    useWorkflowForTeam: {
         parameters: {
             query?: never;
             header?: never;
@@ -2033,9 +2238,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    automatic: boolean;
-                    /** @description Whether to put new certificates live without asking first. A warning from the platform still asks. Leave it out to keep it as it is */
-                    goesLive?: boolean;
+                    /** Format: uuid */
+                    teamId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Changed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changed: number;
+                        skipped: number;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setCertificateWorkflow: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    workflowId: string;
                 };
             };
         };
@@ -2151,8 +2388,11 @@ export interface operations {
                     fields?: {
                         [key: string]: string;
                     };
-                    /** @description Renew it before it ends. Not possible with a CSR */
-                    automatic?: boolean;
+                    /**
+                     * Format: uuid
+                     * @description How it gets renewed later. The default one if left out. With a CSR, not one that starts by itself
+                     */
+                    workflowId?: string;
                 };
             };
         };

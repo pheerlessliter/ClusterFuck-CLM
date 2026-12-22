@@ -275,6 +275,36 @@ func (e ReplacementState) Valid() bool {
 	}
 }
 
+// Defines values for RequestStepState.
+const (
+	RequestStepStateAhead     RequestStepState = "ahead"
+	RequestStepStateCurrent   RequestStepState = "current"
+	RequestStepStateDone      RequestStepState = "done"
+	RequestStepStateFailed    RequestStepState = "failed"
+	RequestStepStateNotNeeded RequestStepState = "not_needed"
+	RequestStepStateStopped   RequestStepState = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the RequestStepState enum.
+func (e RequestStepState) Valid() bool {
+	switch e {
+	case RequestStepStateAhead:
+		return true
+	case RequestStepStateCurrent:
+		return true
+	case RequestStepStateDone:
+		return true
+	case RequestStepStateFailed:
+		return true
+	case RequestStepStateNotNeeded:
+		return true
+	case RequestStepStateStopped:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	Admin    Role = "admin"
@@ -314,6 +344,36 @@ func (e SightingSource) Valid() bool {
 	case SightingSourceIntegration:
 		return true
 	case SightingSourceScan:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowStep.
+const (
+	Approval WorkflowStep = "approval"
+	GoAhead  WorkflowStep = "go_ahead"
+	HandOver WorkflowStep = "hand_over"
+	Issue    WorkflowStep = "issue"
+	Live     WorkflowStep = "live"
+	Start    WorkflowStep = "start"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowStep enum.
+func (e WorkflowStep) Valid() bool {
+	switch e {
+	case Approval:
+		return true
+	case GoAhead:
+		return true
+	case HandOver:
+		return true
+	case Issue:
+		return true
+	case Live:
+		return true
+	case Start:
 		return true
 	default:
 		return false
@@ -501,17 +561,12 @@ type CertificatePage struct {
 
 // CertificateRenewal defines model for CertificateRenewal.
 type CertificateRenewal struct {
-	Automatic bool `json:"automatic"`
-
 	// Available Whether it can be renewed from here
 	Available bool `json:"available"`
 
-	// CanChange Whether you may turn automatic renewal on or off
+	// CanChange Whether you may choose another workflow
 	CanChange bool `json:"canChange"`
 	CanGetKey bool `json:"canGetKey"`
-
-	// GoesLive Whether it goes live there without asking first
-	GoesLive bool `json:"goesLive"`
 
 	// InstallsOn Where a renewal gets installed. Null if you have to do that yourself
 	InstallsOn *string `json:"installsOn"`
@@ -529,7 +584,8 @@ type CertificateRenewal struct {
 	Reason string `json:"reason"`
 
 	// Request The latest renewal, if it did not lead to a certificate yet
-	Request *CertificateRequest `json:"request"`
+	Request  *CertificateRequest `json:"request"`
+	Workflow Workflow            `json:"workflow"`
 }
 
 // CertificateRequest defines model for CertificateRequest.
@@ -589,6 +645,12 @@ type CertificateRequest struct {
 	// or gets it next, and `needs_go_ahead` that it asks something first. It
 	// ends as `installed` if `installsOn` is set, and as `issued` if not.
 	Status CertificateRequestStatus `json:"status"`
+
+	// Steps Where it is in the workflow
+	Steps []RequestStep `json:"steps"`
+
+	// Workflow Name of the workflow
+	Workflow string `json:"workflow"`
 }
 
 // CertificateRequestStatus `preparing` means that the platform makes the key, `waiting` that the
@@ -785,6 +847,23 @@ type KeyBundle struct {
 
 // KeyType defines model for KeyType.
 type KeyType string
+
+// LiveHours defines model for LiveHours.
+type LiveHours struct {
+	// Days The days on which the hours begin. 0 is Sunday
+	Days []int `json:"days"`
+
+	// From Example: 22:00
+	From string `json:"from"`
+
+	// To On the next day, if it is not after `from`
+	//
+	// Example: 04:00
+	To string `json:"to"`
+
+	// Zone Example: Europe/Berlin
+	Zone string `json:"zone"`
+}
 
 // Location defines model for Location.
 type Location struct {
@@ -1009,6 +1088,19 @@ type ReplacementScope struct {
 // is installed.
 type ReplacementState string
 
+// RequestStep defines model for RequestStep.
+type RequestStep struct {
+	// State `current` can mean that it waits for a person, see `status`
+	State RequestStepState `json:"state"`
+
+	// Step `go_ahead` and `live` are for certificates that get installed from here.
+	// `hand_over` takes their place if the owners install it themselves.
+	Step WorkflowStep `json:"step"`
+}
+
+// RequestStepState `current` can mean that it waits for a person, see `status`
+type RequestStepState string
+
 // Role defines model for Role.
 type Role string
 
@@ -1109,6 +1201,64 @@ type User struct {
 	Username string `json:"username"`
 }
 
+// Workflow defines model for Workflow.
+type Workflow struct {
+	// AdminOnly Whether only admins can put certificates in or take them out
+	AdminOnly bool `json:"adminOnly"`
+
+	// Automatic Whether renewals start by themselves. They also start once the platform that serves the certificate asks for a new one
+	Automatic bool `json:"automatic"`
+
+	// Certificates How many certificates it was chosen for
+	Certificates int `json:"certificates"`
+
+	// GoesLive Whether new certificates go live without asking first. A warning still asks
+	GoesLive bool               `json:"goesLive"`
+	Id       openapi_types.UUID `json:"id"`
+
+	// IsDefault Whether it is for certificates without a workflow of their own. That one cannot start by itself
+	IsDefault bool `json:"isDefault"`
+
+	// LiveHours The only hours for going live. Null means any time
+	LiveHours *LiveHours `json:"liveHours"`
+	Name      string     `json:"name"`
+
+	// SecondPerson Whether someone else has to approve each renewal, even if your team owns the certificate
+	SecondPerson bool `json:"secondPerson"`
+
+	// StartDays How long before the end they start, but never before half of its life is over. Null means once it counts as `expiring`
+	StartDays *int `json:"startDays"`
+}
+
+// WorkflowInput defines model for WorkflowInput.
+type WorkflowInput struct {
+	// AdminOnly Whether only admins can put certificates in or take them out
+	AdminOnly bool `json:"adminOnly"`
+
+	// Automatic Whether renewals start by themselves. They also start once the platform that serves the certificate asks for a new one
+	Automatic bool `json:"automatic"`
+
+	// GoesLive Whether new certificates go live without asking first. A warning still asks
+	GoesLive bool `json:"goesLive"`
+
+	// IsDefault Whether it is for certificates without a workflow of their own. That one cannot start by itself
+	IsDefault bool `json:"isDefault"`
+
+	// LiveHours The only hours for going live. Null means any time
+	LiveHours *LiveHours `json:"liveHours"`
+	Name      string     `json:"name"`
+
+	// SecondPerson Whether someone else has to approve each renewal, even if your team owns the certificate
+	SecondPerson bool `json:"secondPerson"`
+
+	// StartDays How long before the end they start, but never before half of its life is over. Null means once it counts as `expiring`
+	StartDays *int `json:"startDays"`
+}
+
+// WorkflowStep `go_ahead` and `live` are for certificates that get installed from here.
+// `hand_over` takes their place if the owners install it themselves.
+type WorkflowStep string
+
 // Id defines model for Id.
 type Id = openapi_types.UUID
 
@@ -1137,9 +1287,6 @@ type ListCertificateRequestsParams struct {
 
 // RequestCertificateJSONBody defines body for RequestCertificate for application/json ContentType.
 type RequestCertificateJSONBody struct {
-	// Automatic Renew it before it ends. Not possible with a CSR
-	Automatic *bool `json:"automatic,omitempty"`
-
 	// Csr PEM. Leave it out to have the key made and stored here
 	Csr *string `json:"csr,omitempty"`
 
@@ -1152,6 +1299,9 @@ type RequestCertificateJSONBody struct {
 	Names       *[]string          `json:"names,omitempty"`
 	OwnerTeamId openapi_types.UUID `json:"ownerTeamId"`
 	ProfileId   string             `json:"profileId"`
+
+	// WorkflowId How it gets renewed later. The default one if left out. With a CSR, not one that starts by itself
+	WorkflowId *openapi_types.UUID `json:"workflowId,omitempty"`
 }
 
 // RequestCertificateParams defines parameters for RequestCertificate.
@@ -1197,14 +1347,6 @@ type ImportCertificatesJSONBody struct {
 	Pem string `json:"pem"`
 }
 
-// SetAutomaticRenewalJSONBody defines body for SetAutomaticRenewal for application/json ContentType.
-type SetAutomaticRenewalJSONBody struct {
-	Automatic bool `json:"automatic"`
-
-	// GoesLive Whether to put new certificates live without asking first. A warning from the platform still asks. Leave it out to keep it as it is
-	GoesLive *bool `json:"goesLive,omitempty"`
-}
-
 // SetCertificateOwnerJSONBody defines body for SetCertificateOwner for application/json ContentType.
 type SetCertificateOwnerJSONBody struct {
 	TeamId *openapi_types.UUID `json:"teamId"`
@@ -1214,6 +1356,11 @@ type SetCertificateOwnerJSONBody struct {
 type RenewCertificateJSONBody struct {
 	// Csr PEM. Leave it out to have the key made and stored here
 	Csr *string `json:"csr,omitempty"`
+}
+
+// SetCertificateWorkflowJSONBody defines body for SetCertificateWorkflow for application/json ContentType.
+type SetCertificateWorkflowJSONBody struct {
+	WorkflowId openapi_types.UUID `json:"workflowId"`
 }
 
 // ListDeploymentsParams defines parameters for ListDeployments.
@@ -1364,6 +1511,11 @@ type UpdateUserJSONBody struct {
 	Role        *Role        `json:"role,omitempty"`
 }
 
+// UseWorkflowForTeamJSONBody defines body for UseWorkflowForTeam for application/json ContentType.
+type UseWorkflowForTeamJSONBody struct {
+	TeamId openapi_types.UUID `json:"teamId"`
+}
+
 // RequestCertificateJSONRequestBody defines body for RequestCertificate for application/json ContentType.
 type RequestCertificateJSONRequestBody RequestCertificateJSONBody
 
@@ -1373,14 +1525,14 @@ type DecideCertificateRequestJSONRequestBody DecideCertificateRequestJSONBody
 // ImportCertificatesJSONRequestBody defines body for ImportCertificates for application/json ContentType.
 type ImportCertificatesJSONRequestBody ImportCertificatesJSONBody
 
-// SetAutomaticRenewalJSONRequestBody defines body for SetAutomaticRenewal for application/json ContentType.
-type SetAutomaticRenewalJSONRequestBody SetAutomaticRenewalJSONBody
-
 // SetCertificateOwnerJSONRequestBody defines body for SetCertificateOwner for application/json ContentType.
 type SetCertificateOwnerJSONRequestBody SetCertificateOwnerJSONBody
 
 // RenewCertificateJSONRequestBody defines body for RenewCertificate for application/json ContentType.
 type RenewCertificateJSONRequestBody RenewCertificateJSONBody
+
+// SetCertificateWorkflowJSONRequestBody defines body for SetCertificateWorkflow for application/json ContentType.
+type SetCertificateWorkflowJSONRequestBody SetCertificateWorkflowJSONBody
 
 // CreateIntegrationJSONRequestBody defines body for CreateIntegration for application/json ContentType.
 type CreateIntegrationJSONRequestBody CreateIntegrationJSONBody
@@ -1430,6 +1582,15 @@ type CreateUserJSONRequestBody CreateUserJSONBody
 // UpdateUserJSONRequestBody defines body for UpdateUser for application/json ContentType.
 type UpdateUserJSONRequestBody UpdateUserJSONBody
 
+// AddWorkflowJSONRequestBody defines body for AddWorkflow for application/json ContentType.
+type AddWorkflowJSONRequestBody = WorkflowInput
+
+// UpdateWorkflowJSONRequestBody defines body for UpdateWorkflow for application/json ContentType.
+type UpdateWorkflowJSONRequestBody = WorkflowInput
+
+// UseWorkflowForTeamJSONRequestBody defines body for UseWorkflowForTeam for application/json ContentType.
+type UseWorkflowForTeamJSONRequestBody UseWorkflowForTeamJSONBody
+
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
 	// ListAuditEvents Audit log, newest first
@@ -1462,9 +1623,6 @@ type ServerInterface interface {
 	// GetCertificate One certificate and everywhere it has been seen
 	// (GET /certificates/{id})
 	GetCertificate(w http.ResponseWriter, r *http.Request, id Id)
-	// SetAutomaticRenewal Renew this certificate before it ends, or stop doing so
-	// (PUT /certificates/{id}/automatic-renewal)
-	SetAutomaticRenewal(w http.ResponseWriter, r *http.Request, id Id)
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(w http.ResponseWriter, r *http.Request, id Id)
@@ -1474,6 +1632,9 @@ type ServerInterface interface {
 	// RenewCertificate Ask the CA for a new certificate with the same names
 	// (POST /certificates/{id}/renew)
 	RenewCertificate(w http.ResponseWriter, r *http.Request, id Id)
+	// SetCertificateWorkflow Choose how a certificate gets renewed
+	// (PUT /certificates/{id}/workflow)
+	SetCertificateWorkflow(w http.ResponseWriter, r *http.Request, id Id)
 	// ListDeployments List where platforms say they serve certificates, problems first
 	// (GET /deployments)
 	ListDeployments(w http.ResponseWriter, r *http.Request, params ListDeploymentsParams)
@@ -1591,6 +1752,21 @@ type ServerInterface interface {
 	// UpdateUser Change a user
 	// (PATCH /users/{id})
 	UpdateUser(w http.ResponseWriter, r *http.Request, id Id)
+	// ListWorkflows The ways to renew a certificate
+	// (GET /workflows)
+	ListWorkflows(w http.ResponseWriter, r *http.Request)
+	// AddWorkflow Add a workflow
+	// (POST /workflows)
+	AddWorkflow(w http.ResponseWriter, r *http.Request)
+	// RemoveWorkflow Remove a workflow that no certificate uses
+	// (DELETE /workflows/{id})
+	RemoveWorkflow(w http.ResponseWriter, r *http.Request, id Id)
+	// UpdateWorkflow Change a workflow
+	// (PUT /workflows/{id})
+	UpdateWorkflow(w http.ResponseWriter, r *http.Request, id Id)
+	// UseWorkflowForTeam Use a workflow for all current certificates of a team
+	// (POST /workflows/{id}/team)
+	UseWorkflowForTeam(w http.ResponseWriter, r *http.Request, id Id)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -2005,32 +2181,6 @@ func (siw *ServerInterfaceWrapper) GetCertificate(w http.ResponseWriter, r *http
 	handler.ServeHTTP(w, r)
 }
 
-// SetAutomaticRenewal operation middleware
-func (siw *ServerInterfaceWrapper) SetAutomaticRenewal(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-	_ = err
-
-	// ------------- Path parameter "id" -------------
-	var id Id
-
-	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
-		return
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.SetAutomaticRenewal(w, r, id)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // SetCertificateOwner operation middleware
 func (siw *ServerInterfaceWrapper) SetCertificateOwner(w http.ResponseWriter, r *http.Request) {
 
@@ -2100,6 +2250,32 @@ func (siw *ServerInterfaceWrapper) RenewCertificate(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.RenewCertificate(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// SetCertificateWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) SetCertificateWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.SetCertificateWorkflow(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3108,6 +3284,112 @@ func (siw *ServerInterfaceWrapper) UpdateUser(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkflows operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflows(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AddWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) AddWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AddWorkflow(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RemoveWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) RemoveWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RemoveWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) UpdateWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateWorkflow(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UseWorkflowForTeam operation middleware
+func (siw *ServerInterfaceWrapper) UseWorkflowForTeam(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UseWorkflowForTeam(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -3250,7 +3532,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/import", wrapper.ImportCertificates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/{id}", wrapper.GetCertificate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/{id}/renew", wrapper.RenewCertificate)
-	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/certificates/{id}/automatic-renewal", wrapper.SetAutomaticRenewal)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/workflows", wrapper.ListWorkflows)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows", wrapper.AddWorkflow)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/workflows/{id}", wrapper.RemoveWorkflow)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/workflows/{id}", wrapper.UpdateWorkflow)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/workflows/{id}/team", wrapper.UseWorkflowForTeam)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/certificates/{id}/workflow", wrapper.SetCertificateWorkflow)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/{id}/private-key", wrapper.GetPrivateKey)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integrations/{id}/profiles", wrapper.ListProfiles)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificate-requests", wrapper.ListCertificateRequests)
@@ -3677,40 +3964,6 @@ func (response GetCertificatedefaultJSONResponse) VisitGetCertificateResponse(w 
 	return err
 }
 
-type SetAutomaticRenewalRequestObject struct {
-	Id   Id `json:"id"`
-	Body *SetAutomaticRenewalJSONRequestBody
-}
-
-type SetAutomaticRenewalResponseObject interface {
-	VisitSetAutomaticRenewalResponse(w http.ResponseWriter) error
-}
-
-type SetAutomaticRenewal204Response struct {
-}
-
-func (response SetAutomaticRenewal204Response) VisitSetAutomaticRenewalResponse(w http.ResponseWriter) error {
-	w.WriteHeader(204)
-	return nil
-}
-
-type SetAutomaticRenewaldefaultJSONResponse struct {
-	Body       Error
-	StatusCode int
-}
-
-func (response SetAutomaticRenewaldefaultJSONResponse) VisitSetAutomaticRenewalResponse(w http.ResponseWriter) error {
-
-	var buf bytes.Buffer
-	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
-		return err
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(response.StatusCode)
-	_, err := buf.WriteTo(w)
-	return err
-}
-
 type SetCertificateOwnerRequestObject struct {
 	Id   Id `json:"id"`
 	Body *SetCertificateOwnerJSONRequestBody
@@ -3813,6 +4066,40 @@ type RenewCertificatedefaultJSONResponse struct {
 }
 
 func (response RenewCertificatedefaultJSONResponse) VisitRenewCertificateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type SetCertificateWorkflowRequestObject struct {
+	Id   Id `json:"id"`
+	Body *SetCertificateWorkflowJSONRequestBody
+}
+
+type SetCertificateWorkflowResponseObject interface {
+	VisitSetCertificateWorkflowResponse(w http.ResponseWriter) error
+}
+
+type SetCertificateWorkflow204Response struct {
+}
+
+func (response SetCertificateWorkflow204Response) VisitSetCertificateWorkflowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type SetCertificateWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response SetCertificateWorkflowdefaultJSONResponse) VisitSetCertificateWorkflowResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -5320,6 +5607,199 @@ func (response UpdateUserdefaultJSONResponse) VisitUpdateUserResponse(w http.Res
 	return err
 }
 
+type ListWorkflowsRequestObject struct {
+}
+
+type ListWorkflowsResponseObject interface {
+	VisitListWorkflowsResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflows200JSONResponse []Workflow
+
+func (response ListWorkflows200JSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkflowsdefaultJSONResponse) VisitListWorkflowsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddWorkflowRequestObject struct {
+	Body *AddWorkflowJSONRequestBody
+}
+
+type AddWorkflowResponseObject interface {
+	VisitAddWorkflowResponse(w http.ResponseWriter) error
+}
+
+type AddWorkflow201JSONResponse Workflow
+
+func (response AddWorkflow201JSONResponse) VisitAddWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AddWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AddWorkflowdefaultJSONResponse) VisitAddWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RemoveWorkflowRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type RemoveWorkflowResponseObject interface {
+	VisitRemoveWorkflowResponse(w http.ResponseWriter) error
+}
+
+type RemoveWorkflow204Response struct {
+}
+
+func (response RemoveWorkflow204Response) VisitRemoveWorkflowResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type RemoveWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response RemoveWorkflowdefaultJSONResponse) VisitRemoveWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflowRequestObject struct {
+	Id   Id `json:"id"`
+	Body *UpdateWorkflowJSONRequestBody
+}
+
+type UpdateWorkflowResponseObject interface {
+	VisitUpdateWorkflowResponse(w http.ResponseWriter) error
+}
+
+type UpdateWorkflow200JSONResponse Workflow
+
+func (response UpdateWorkflow200JSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateWorkflowdefaultJSONResponse) VisitUpdateWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseWorkflowForTeamRequestObject struct {
+	Id   Id `json:"id"`
+	Body *UseWorkflowForTeamJSONRequestBody
+}
+
+type UseWorkflowForTeamResponseObject interface {
+	VisitUseWorkflowForTeamResponse(w http.ResponseWriter) error
+}
+
+type UseWorkflowForTeam200JSONResponse struct {
+	Changed int `json:"changed"`
+	Skipped int `json:"skipped"`
+}
+
+func (response UseWorkflowForTeam200JSONResponse) VisitUseWorkflowForTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UseWorkflowForTeamdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UseWorkflowForTeamdefaultJSONResponse) VisitUseWorkflowForTeamResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListAuditEvents Audit log, newest first
@@ -5352,9 +5832,6 @@ type StrictServerInterface interface {
 	// GetCertificate One certificate and everywhere it has been seen
 	// (GET /certificates/{id})
 	GetCertificate(ctx context.Context, request GetCertificateRequestObject) (GetCertificateResponseObject, error)
-	// SetAutomaticRenewal Renew this certificate before it ends, or stop doing so
-	// (PUT /certificates/{id}/automatic-renewal)
-	SetAutomaticRenewal(ctx context.Context, request SetAutomaticRenewalRequestObject) (SetAutomaticRenewalResponseObject, error)
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(ctx context.Context, request SetCertificateOwnerRequestObject) (SetCertificateOwnerResponseObject, error)
@@ -5364,6 +5841,9 @@ type StrictServerInterface interface {
 	// RenewCertificate Ask the CA for a new certificate with the same names
 	// (POST /certificates/{id}/renew)
 	RenewCertificate(ctx context.Context, request RenewCertificateRequestObject) (RenewCertificateResponseObject, error)
+	// SetCertificateWorkflow Choose how a certificate gets renewed
+	// (PUT /certificates/{id}/workflow)
+	SetCertificateWorkflow(ctx context.Context, request SetCertificateWorkflowRequestObject) (SetCertificateWorkflowResponseObject, error)
 	// ListDeployments List where platforms say they serve certificates, problems first
 	// (GET /deployments)
 	ListDeployments(ctx context.Context, request ListDeploymentsRequestObject) (ListDeploymentsResponseObject, error)
@@ -5481,6 +5961,21 @@ type StrictServerInterface interface {
 	// UpdateUser Change a user
 	// (PATCH /users/{id})
 	UpdateUser(ctx context.Context, request UpdateUserRequestObject) (UpdateUserResponseObject, error)
+	// ListWorkflows The ways to renew a certificate
+	// (GET /workflows)
+	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
+	// AddWorkflow Add a workflow
+	// (POST /workflows)
+	AddWorkflow(ctx context.Context, request AddWorkflowRequestObject) (AddWorkflowResponseObject, error)
+	// RemoveWorkflow Remove a workflow that no certificate uses
+	// (DELETE /workflows/{id})
+	RemoveWorkflow(ctx context.Context, request RemoveWorkflowRequestObject) (RemoveWorkflowResponseObject, error)
+	// UpdateWorkflow Change a workflow
+	// (PUT /workflows/{id})
+	UpdateWorkflow(ctx context.Context, request UpdateWorkflowRequestObject) (UpdateWorkflowResponseObject, error)
+	// UseWorkflowForTeam Use a workflow for all current certificates of a team
+	// (POST /workflows/{id}/team)
+	UseWorkflowForTeam(ctx context.Context, request UseWorkflowForTeamRequestObject) (UseWorkflowForTeamResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -5800,39 +6295,6 @@ func (sh *strictHandler) GetCertificate(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-// SetAutomaticRenewal operation middleware
-func (sh *strictHandler) SetAutomaticRenewal(w http.ResponseWriter, r *http.Request, id Id) {
-	var request SetAutomaticRenewalRequestObject
-
-	request.Id = id
-
-	var body SetAutomaticRenewalJSONRequestBody
-	if err := runtime.BindJSONBody(r, &body); err != nil {
-		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
-		return
-	}
-	request.Body = &body
-
-	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
-		return sh.ssi.SetAutomaticRenewal(ctx, request.(SetAutomaticRenewalRequestObject))
-	}
-	for _, middleware := range sh.middlewares {
-		handler = middleware(handler, "SetAutomaticRenewal")
-	}
-
-	response, err := handler(r.Context(), w, r, request)
-
-	if err != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, err)
-	} else if validResponse, ok := response.(SetAutomaticRenewalResponseObject); ok {
-		if err := validResponse.VisitSetAutomaticRenewalResponse(w); err != nil {
-			sh.options.ResponseErrorHandlerFunc(w, r, err)
-		}
-	} else if response != nil {
-		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
-	}
-}
-
 // SetCertificateOwner operation middleware
 func (sh *strictHandler) SetCertificateOwner(w http.ResponseWriter, r *http.Request, id Id) {
 	var request SetCertificateOwnerRequestObject
@@ -5918,6 +6380,39 @@ func (sh *strictHandler) RenewCertificate(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(RenewCertificateResponseObject); ok {
 		if err := validResponse.VisitRenewCertificateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// SetCertificateWorkflow operation middleware
+func (sh *strictHandler) SetCertificateWorkflow(w http.ResponseWriter, r *http.Request, id Id) {
+	var request SetCertificateWorkflowRequestObject
+
+	request.Id = id
+
+	var body SetCertificateWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.SetCertificateWorkflow(ctx, request.(SetCertificateWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "SetCertificateWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(SetCertificateWorkflowResponseObject); ok {
+		if err := validResponse.VisitSetCertificateWorkflowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7007,6 +7502,153 @@ func (sh *strictHandler) UpdateUser(w http.ResponseWriter, r *http.Request, id I
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateUserResponseObject); ok {
 		if err := validResponse.VisitUpdateUserResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListWorkflows operation middleware
+func (sh *strictHandler) ListWorkflows(w http.ResponseWriter, r *http.Request) {
+	var request ListWorkflowsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflows(ctx, request.(ListWorkflowsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflows")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowsResponseObject); ok {
+		if err := validResponse.VisitListWorkflowsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AddWorkflow operation middleware
+func (sh *strictHandler) AddWorkflow(w http.ResponseWriter, r *http.Request) {
+	var request AddWorkflowRequestObject
+
+	var body AddWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AddWorkflow(ctx, request.(AddWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AddWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AddWorkflowResponseObject); ok {
+		if err := validResponse.VisitAddWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RemoveWorkflow operation middleware
+func (sh *strictHandler) RemoveWorkflow(w http.ResponseWriter, r *http.Request, id Id) {
+	var request RemoveWorkflowRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RemoveWorkflow(ctx, request.(RemoveWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RemoveWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RemoveWorkflowResponseObject); ok {
+		if err := validResponse.VisitRemoveWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateWorkflow operation middleware
+func (sh *strictHandler) UpdateWorkflow(w http.ResponseWriter, r *http.Request, id Id) {
+	var request UpdateWorkflowRequestObject
+
+	request.Id = id
+
+	var body UpdateWorkflowJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateWorkflow(ctx, request.(UpdateWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateWorkflowResponseObject); ok {
+		if err := validResponse.VisitUpdateWorkflowResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UseWorkflowForTeam operation middleware
+func (sh *strictHandler) UseWorkflowForTeam(w http.ResponseWriter, r *http.Request, id Id) {
+	var request UseWorkflowForTeamRequestObject
+
+	request.Id = id
+
+	var body UseWorkflowForTeamJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UseWorkflowForTeam(ctx, request.(UseWorkflowForTeamRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UseWorkflowForTeam")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UseWorkflowForTeamResponseObject); ok {
+		if err := validResponse.VisitUseWorkflowForTeamResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

@@ -11,6 +11,7 @@ import { ReplacementPage } from "./replacements";
 import { SignIn, signOut, useSession } from "./session";
 import "./style.css";
 import { ErrorNote } from "./ui";
+import { Workflows } from "./workflows";
 
 function App() {
   const session = useSession();
@@ -37,6 +38,7 @@ function App() {
           </NavLink>
           <NavLink to="/locations">Locations</NavLink>
           <NavLink to="/domains">Domains</NavLink>
+          <NavLink to="/workflows">Workflows</NavLink>
           <NavLink to="/integrations">Integrations</NavLink>
           <NavLink to="/teams">Teams</NavLink>
           {atLeast(me.role, "operator") && <NavLink to="/activity">Activity</NavLink>}
@@ -55,6 +57,7 @@ function App() {
         <Route path="/locations" element={<Hostnames />} />
         <Route path="/locations/platforms" element={<Platforms />} />
         <Route path="/domains" element={<Domains />} />
+        <Route path="/workflows" element={<Workflows />} />
         <Route path="/integrations" element={<Integrations />} />
         <Route path="/teams" element={<People />} />
         {atLeast(me.role, "operator") && <Route path="/activity" element={<Activity />} />}

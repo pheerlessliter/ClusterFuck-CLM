@@ -116,7 +116,7 @@ then belong to a user who may request certificates.
 | What you do | Who has to approve |
 | --- | --- |
 | Request a new certificate for your own team | Nobody |
-| Renew a certificate that your team owns | Nobody |
+| Renew a certificate that your team owns | Nobody, unless its workflow wants a second person |
 | Renew a certificate of another team | That team, or an operator |
 | Renew a certificate that nobody owns | An operator |
 
@@ -127,14 +127,33 @@ The private key is made here and only the owning team can download it, or you ca
 send your own signing request and keep the key. Keys are deleted 30 days after
 their certificate ends.
 
-With automatic renewal on, a new certificate is requested once the old one counts
-as expiring: in the last third of its life, and at most 30 days before the end.
-Unless it is installed as described below, that is up to you, and the old one keeps
-raising alerts while it is served.
+Unless a new certificate is installed as described below, that is up to you, and the
+old one keeps raising alerts while it is served.
 
 If the connection breaks while a CA is answering, the request is marked as failed
 and never repeated by itself that day, because the CA may have issued the certificate.
 If it did, the next sync finds it and completes the request.
+
+### Workflows
+
+Every renewal takes the same steps. A workflow decides what happens at each, and the
+Workflows page draws it. Admins edit them there, by choosing a step:
+
+| Step | What you can choose |
+| --- | --- |
+| Start | When someone asks, or by itself: a number of days before the end, or once the certificate counts as expiring. That is the last third of its life, and at most 30 days |
+| Approval | Only if your team does not own the certificate, or always by a second person |
+| New certificate | Nothing. The CA of the current certificate makes it |
+| Go-ahead | Ask before it goes live, or only if there is a warning |
+| Go live | At any time, or only on some days and hours |
+
+The owning team chooses the workflow of a certificate, or one for all its current
+certificates at once. Admins can keep a workflow to themselves, for example to have
+two people look at every change to your main hostname. Certificates without a choice
+use the default workflow, which cannot start by itself.
+
+Changes apply to renewals under way too. So if a certificate has to go live outside
+its hours, choose another workflow for it. That takes 15 minutes at most.
 
 ### Installing on Akamai
 
@@ -153,9 +172,8 @@ Renewing a certificate that such an enrollment serves then does all of this:
    then. If it is off, the question comes before the upload.
 4. The renewal is done once Akamai's production network serves the new certificate.
 
-The owning team can let certificates go live without step 3. A warning from Akamai
-still asks. With automatic renewal on, this starts as soon as Akamai asks for a new
-certificate.
+A workflow can leave out step 3, unless Akamai has a warning, or start all this as soon
+as Akamai asks for a new certificate.
 
 If something fails or you stop it, renewing again carries on from there. It does
 not get a second certificate from the CA if the first one can still be used.

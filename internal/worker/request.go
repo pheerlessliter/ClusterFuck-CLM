@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/hours"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 )
@@ -27,19 +28,21 @@ const (
 	minWait, maxWait = 5 * time.Second, 15 * time.Minute
 )
 
-// scheduleRenewals starts a renewal once a certificate counts as expiring, or
-// once the platform that serves it asks for a new one. It does
-// so at most once a day: after a failure, a sync shows by then whether the CA
+// scheduleRenewals starts the renewals whose workflow says so: when the time
+// has come, or once the platform that serves it asks for a new one. It does so at most once a day: after a failure, a sync shows by then whether the CA
 // issued one after all, and a CA with very short certificates is not flooded.
 func (w *Worker) scheduleRenewals(ctx context.Context) error {
 	_, err := w.Store.Exec(ctx, `
 		INSERT INTO certificate_requests (managed_id, renewal, status, requester, replaces_id, installs, deployment_id)
-		SELECT m.id, true, 'queued', $1, c.id, d.id IS NOT NULL, d.id
-		FROM managed_certificates m JOIN certificates c ON c.id = m.certificate_id
+		SELECT m.id, true, CASE WHEN f.second_person THEN 'needs_approval' ELSE 'queued' END, $1, c.id, d.id IS NOT NULL, d.id
+		FROM managed_certificates m JOIN workflows f ON f.id = m.workflow_id AND f.automatic
+			JOIN certificates c ON c.id = m.certificate_id
 			JOIN integrations i ON i.id = m.integration_id AND i.enabled AND i.settings ->> $2 = $3
 			LEFT JOIN deployments d ON d.id = install_target(c.id)
-		WHERE m.automatic AND c.revoked_at IS NULL
-			AND (c.not_after <= now() + LEAST(interval '30 days', (c.not_after - c.not_before) / 3) OR d.renewal_state = 'needs_action')
+		WHERE c.revoked_at IS NULL
+			-- Half of its life at the most, or a short-lived one would be renewed all the time.
+			AND (c.not_after <= now() + CASE WHEN f.start_days IS NULL THEN LEAST(interval '30 days', (c.not_after - c.not_before) / 3)
+				ELSE LEAST(f.start_days * interval '1 day', (c.not_after - c.not_before) / 2) END OR d.renewal_state = 'needs_action')
 			AND NOT EXISTS (SELECT 1 FROM certificate_requests r WHERE r.managed_id = m.id
 				AND (r.finished_at IS NULL OR r.finished_at > now() - interval '1 day'))
 			-- Someone may have renewed it elsewhere. If it can be installed from
@@ -73,6 +76,7 @@ type request struct {
 	StepAt        time.Time
 	Accepted      string
 	GoesLive      bool
+	LiveHours     *hours.Hours
 	Certificate   *uuid.UUID // the new one
 	Chain         string
 	Moves         bool // to another CA, which does not know the current one
@@ -85,8 +89,9 @@ func (w *Worker) certificateRequest(ctx context.Context, j job) error {
 			r.csr, r.public_key, r.external_id, r.sent_at,
 			(SELECT external_id FROM sightings s WHERE s.certificate_id = m.certificate_id AND s.integration_id = x.integration_id
 				AND s.external_id IS NOT NULL LIMIT 1),
-			r.installs, r.deployment_id, r.change_id, r.started_at, r.uploaded_at, r.step_at, r.accepted, m.goes_live, r.certificate_id, r.chain, r.moves
+			r.installs, r.deployment_id, r.change_id, r.started_at, r.uploaded_at, r.step_at, r.accepted, f.goes_live, f.live_hours, r.certificate_id, r.chain, r.moves
 		FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id
+		JOIN workflows f ON f.id = m.workflow_id OR m.workflow_id IS NULL AND f.is_default
 		CROSS JOIN LATERAL (SELECT r.integration_id, r.profile, r.fields WHERE r.moves
 			UNION ALL SELECT m.integration_id, m.profile, m.fields WHERE NOT r.moves) x
 		WHERE r.id = $1`, *j.RequestID)

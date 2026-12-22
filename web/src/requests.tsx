@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, fromNow } from "./ui";
+import { RenewalPath, useWorkflows } from "./workflows";
 
 type Request = Schemas["CertificateRequest"];
 type KeyType = Schemas["KeyType"];
@@ -205,7 +206,10 @@ export function RequestDialog({ onClose }: { onClose: () => void }) {
   const [keyType, setKeyType] = useState<KeyType>("ECDSA P-256");
   const [own, setOwn] = useState(false);
   const [csr, setCsr] = useState("");
-  const [automatic, setAutomatic] = useState(true);
+  const workflows = useWorkflows().data?.filter((f) => (me.role === "admin" || !f.adminOnly) && !(own && f.automatic));
+  const [chosen, setChosen] = useState("");
+  const workflow =
+    workflows?.find((f) => f.id === chosen) ?? workflows?.find((f) => f.automatic) ?? workflows?.find((f) => f.isDefault);
   const [fields, setFields] = useState<Record<string, string>>({});
   // Pressing the button twice, or again after a lost connection, orders once.
   const [once] = useState(() => crypto.getRandomValues(new Uint32Array(4)).join("-"));
@@ -227,7 +231,8 @@ export function RequestDialog({ onClose }: { onClose: () => void }) {
             profileId,
             ownerTeamId: owner,
             fields: Object.fromEntries(profile?.fields.map((f) => [f.name, fields[f.name] ?? ""]) ?? []),
-            ...(own ? { csr } : { names: names.split(/[\s,]+/).filter(Boolean), keyType, automatic }),
+            ...(own ? { csr } : { names: names.split(/[\s,]+/).filter(Boolean), keyType }),
+            workflowId: workflow?.id,
           },
         }),
       ),
@@ -340,12 +345,17 @@ export function RequestDialog({ onClose }: { onClose: () => void }) {
             />
             <small>The hostnames come from it</small>
           </label>
-        ) : (
-          <label className="check">
-            <input type="checkbox" checked={automatic} onChange={(e) => setAutomatic(e.target.checked)} />
-            Renew it automatically before it ends
-          </label>
-        )}
+        ) : null}
+        <label>
+          How to renew it later
+          <select value={workflow?.id ?? ""} onChange={(e) => setChosen(e.target.value)}>
+            {workflows?.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
         <ErrorNote error={run.error} />
         <button className="primary" disabled={run.isPending || !profile}>
           Request certificate
@@ -368,14 +378,10 @@ export function Renewal({ detail }: { detail: Schemas["CertificateDetail"] }) {
     const timer = setInterval(again, running ? 2000 : 10_000);
     return () => clearInterval(timer);
   }, [running, undecided, c.id]);
-  const automatic = useMutation({
-    mutationFn: (body: { automatic: boolean; goesLive?: boolean }) =>
-      call(
-        api.PUT("/certificates/{id}/automatic-renewal", {
-          params: { path: { id: c.id } },
-          body,
-        }),
-      ),
+  const workflows = useWorkflows().data?.filter((f) => me.role === "admin" || !f.adminOnly);
+  const choose = useMutation({
+    mutationFn: (workflowId: string) =>
+      call(api.PUT("/certificates/{id}/workflow", { params: { path: { id: c.id } }, body: { workflowId } })),
     onSuccess: refresh,
   });
   return (
@@ -387,34 +393,27 @@ export function Renewal({ detail }: { detail: Schemas["CertificateDetail"] }) {
         </p>
       ) : !r.available ? (
         <p className="muted">{r.reason}.</p>
-      ) : r.canChange ? (
-        <>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={r.automatic}
-              disabled={automatic.isPending}
-              onChange={(e) => automatic.mutate({ automatic: e.target.checked })}
-            />
-            Renew automatically before it ends
-          </label>
-          {r.installsOn && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={r.goesLive}
-                disabled={automatic.isPending}
-                onChange={(e) => automatic.mutate({ automatic: r.automatic, goesLive: e.target.checked })}
-              />
-              Go live without asking, unless there is a warning
-            </label>
-          )}
-        </>
       ) : (
-        <p>{r.automatic ? "Renewed automatically before it ends." : "Not renewed automatically."}</p>
+        <>
+          {r.canChange ? (
+            <label>
+              Workflow
+              <select value={r.workflow.id} disabled={choose.isPending} onChange={(e) => choose.mutate(e.target.value)}>
+                {workflows?.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p>Workflow: {r.workflow.name}</p>
+          )}
+          <RenewalPath workflow={r.workflow} installs={!!r.installsOn} run={r.request?.steps} />
+        </>
       )}
       {r.available && r.installsOn && <p>Renewals are installed on {r.installsOn}.</p>}
-      <ErrorNote error={automatic.error} />
+      <ErrorNote error={choose.error} />
       {r.request && (
         <ul className="rows">
           <li>
@@ -462,14 +461,14 @@ function RenewDialog({ detail, onClose }: { detail: Schemas["CertificateDetail"]
           The CA issues a new certificate with the same names.{" "}
           {r.installsOn && !own
             ? `It is installed on ${r.installsOn}, which makes the private key. ${
-                r.goesLive ? "It goes live without asking, unless there is a warning." : "You are asked before it goes live."
+                r.workflow.goesLive ? "It goes live without asking, unless there is a warning." : "You are asked before it goes live."
               }`
             : "Nothing changes where this one is served until the new one is installed there."}
         </p>
         {r.needsApproval && (
           <p>
-            Your teams do not own this certificate, so {c.owner ? `${c.owner.name} or an operator` : "an operator"} has
-            to approve it first.
+            {r.workflow.secondPerson ? "Its workflow wants a second person" : "Your teams do not own this certificate"}, so{" "}
+            {c.owner ? `someone else from ${c.owner.name} or an operator` : "an operator"} has to approve it first.
           </p>
         )}
         <label className="check">

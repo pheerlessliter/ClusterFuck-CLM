@@ -190,7 +190,7 @@ func TestInstalling(t *testing.T) {
 	settings["installing"] = "on"
 	admin.want(200, "PUT", "/integrations/"+made.Id.String(), obj{"name": "Both", "enabled": true, "settings": settings}, nil)
 	mia.want(200, "GET", path, nil, &detail)
-	if on := detail.Renewal.InstallsOn; on == nil || *on != "Both: www.edge.example" || detail.Renewal.GoesLive {
+	if on := detail.Renewal.InstallsOn; on == nil || *on != "Both: www.edge.example" || detail.Renewal.Workflow.GoesLive {
 		t.Fatalf("got %+v", detail.Renewal)
 	}
 
@@ -253,8 +253,9 @@ func TestInstalling(t *testing.T) {
 	if d := did(); d != "start" || !strings.Contains(r.Detail, "goes live as soon as") {
 		t.Fatalf("%s, %+v", d, r)
 	}
-	max.want(403, "PUT", path+"/automatic-renewal", obj{"automatic": false, "goesLive": true}, nil)
-	mia.want(204, "PUT", path+"/automatic-renewal", obj{"automatic": false, "goesLive": true}, nil)
+	live := obj{"workflowId": addWorkflow(admin, "Live by hand", obj{"goesLive": true}).Id}
+	max.want(403, "PUT", path+"/workflow", live, nil)
+	mia.want(204, "PUT", path+"/workflow", live, nil)
 	decide(mia, 200, true)
 	until("the warning", func() bool {
 		mia.want(200, "GET", "/certificate-requests/"+r.Id.String(), nil, &r)
@@ -278,7 +279,7 @@ func TestInstalling(t *testing.T) {
 		f.fake.deployed[0].Certificates = []*x509.Certificate{f.fake.platform.served}
 		f.fake.deployed[0].Renewal = integrations.Renewal{State: integrations.RenewalNeedsAction, Detail: "Upload it."}
 	})
-	mia.want(204, "PUT", path+"/automatic-renewal", obj{"automatic": true}, nil)
+	mia.want(204, "PUT", path+"/workflow", obj{"workflowId": workflow(mia, "Fully automatic").Id}, nil)
 	// At most one a day starts by itself.
 	if _, err := f.store.Exec(ctx, `UPDATE certificate_requests SET finished_at = finished_at - interval '1 day'`); err != nil {
 		t.Fatal(err)
@@ -326,7 +327,7 @@ func TestInstalling(t *testing.T) {
 		p.now = integrations.Installation{State: integrations.InstallIdle}
 		p.csr = newCSR(names...)
 	})
-	mia.want(204, "PUT", path+"/automatic-renewal", obj{"automatic": false, "goesLive": false}, nil)
+	mia.want(204, "PUT", path+"/workflow", obj{"workflowId": workflow(mia, "By hand").Id}, nil)
 	mia.want(201, "POST", path+"/renew", obj{}, &r)
 	settle(api.CertificateRequestStatusNeedsGoAhead)
 	decide(mia, 200, false)
