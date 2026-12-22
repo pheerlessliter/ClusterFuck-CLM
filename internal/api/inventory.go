@@ -127,7 +127,7 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	out.CanSetOwner = identityFrom(ctx).canSetOwner(ownerID)
 
 	rows, err := s.Store.Query(ctx, `
-		SELECT s.source, s.location_id, l.host, l.port, s.deployment_id, d.name, i.name, s.first_seen, s.last_seen, s.current
+		SELECT s.source, s.location_id, l.host, l.port, s.deployment_id, d.name, i.name, s.first_seen, s.last_seen, s.current, COALESCE(d.in_use, true)
 		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN integrations i ON i.id = s.integration_id
 			LEFT JOIN deployments d ON d.id = s.deployment_id
 		WHERE s.certificate_id = $1 ORDER BY s.current DESC, s.last_seen DESC`, r.Id)
@@ -137,7 +137,7 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	sightings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (x Sighting, err error) {
 		var host *string
 		var port *int
-		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.DeploymentId, &x.Location, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current)
+		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.DeploymentId, &x.Location, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current, &x.InUse)
 		if host != nil {
 			where := net.JoinHostPort(*host, strconv.Itoa(*port))
 			x.Location = &where
@@ -271,14 +271,14 @@ func (s *Server) ListDeployments(ctx context.Context, r ListDeploymentsRequestOb
 	}
 	limit, offset := page(r.Params.Limit, r.Params.Offset)
 	rows, err := s.Store.Query(ctx, `
-		SELECT id, name, names, ends_at, place, integration_name, problem, certificates,
+		SELECT id, name, names, ends_at, place, in_use, integration_name, problem, certificates,
 		       auto_renews, renewal_state, renewal_detail, renewal_since, renewal_starts_at`+from+`
-		ORDER BY problem DESC, name, id LIMIT $3 OFFSET $4`, q, r.Params.Problem, limit, offset)
+		ORDER BY problem DESC, in_use DESC, name, id LIMIT $3 OFFSET $4`, q, r.Params.Problem, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Deployment, err error) {
-		return d, row.Scan(&d.Id, &d.Name, &d.Names, &d.EndsAt, &d.Place, &d.Integration, &d.Problem, &d.Certificates,
+		return d, row.Scan(&d.Id, &d.Name, &d.Names, &d.EndsAt, &d.Place, &d.InUse, &d.Integration, &d.Problem, &d.Certificates,
 			&d.Renewal.Automatic, &d.Renewal.State, &d.Renewal.Detail, &d.Renewal.Since, &d.Renewal.StartsAt)
 	})
 	out.Items = list(items)

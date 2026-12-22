@@ -646,6 +646,8 @@ export interface components {
             lastSeen: string;
             /** @description False once a later check no longer finds it there */
             current: boolean;
+            /** @description False if a platform only stores it and serves it nowhere */
+            inUse: boolean;
         };
         CertificateDetail: {
             certificate: components["schemas"]["Certificate"];
@@ -731,6 +733,8 @@ export interface components {
             names: string[];
             /** @description Where on the platform */
             place: string;
+            /** @description False if the platform only stores the certificate. It is then never a problem, and does not count as a location */
+            inUse: boolean;
             /**
              * Format: date-time
              * @description When the certificate ends, from platforms that do not share the certificate itself

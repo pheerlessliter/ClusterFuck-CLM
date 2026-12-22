@@ -185,6 +185,7 @@ export function Platforms() {
                   <small>
                     {d.integration}: {d.place}
                   </small>
+                  {!d.inUse && <small>Not used by anything</small>}
                   <Covers names={d.names.filter((n) => n !== d.name)} />
                 </td>
                 <td data-label="Renewal">

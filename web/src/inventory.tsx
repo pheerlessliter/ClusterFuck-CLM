@@ -262,7 +262,8 @@ export function CertificatePage() {
     );
   }
   const { certificate: c, sightings } = detail.data;
-  const now = sightings.filter((s) => s.current && s.location);
+  const now = sightings.filter((s) => s.current && s.location && s.inUse);
+  const stored = sightings.filter((s) => s.current && s.location && !s.inUse);
   const before = sightings.filter((s) => !s.current && s.location);
   const imported = sightings.find((s) => s.source === "import");
   const reported = sightings.filter((s) => s.integration && !s.deploymentId);
@@ -298,6 +299,12 @@ export function CertificatePage() {
             </p>
           )}
           <SightingList items={now} />
+          {stored.length > 0 && (
+            <>
+              <h3>Stored but not used</h3>
+              <SightingList items={stored} />
+            </>
+          )}
           {before.length > 0 && (
             <>
               <h3>Seen before</h3>
