@@ -112,12 +112,20 @@ dl { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 10px 16px; 
 dt { color: var(--muted); }
 dd { margin: 0; overflow-wrap: anywhere; }
 
+
+.progress { display: flex; height: 9px; border-radius: 5px; background: var(--line); overflow: hidden; margin: 10px 0; }
+.progress .done { background: var(--good); }
+.progress .attention { background: var(--warn); }
+.progress .failed { background: var(--bad); }
+.facts { list-style: none; margin: 0; padding: 0; }
+.scroll { max-height: 200px; overflow: auto; }
+
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows:not(:empty) { border-top: 1px solid var(--line); }
 .rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 16px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .rows strong { grid-column: 1; overflow-wrap: anywhere; }
 .rows small { grid-column: 1; }
-.rows .error { grid-column: 1; }
+.rows .error, .rows .progress { grid-column: 1; }
 .rows > li > button, .rows .actions { grid-column: 2; grid-row: 1 / span 3; }
 
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 16px; }

@@ -98,6 +98,9 @@ func (w *Worker) schedule(ctx context.Context) error {
 	if err := w.scheduleRenewals(ctx); err != nil {
 		return err
 	}
+	if err := w.advanceReplacements(ctx); err != nil {
+		return err
+	}
 	_, err = w.Store.Exec(ctx, `
 		INSERT INTO jobs (kind, request_id)
 		SELECT $1, id FROM (SELECT id FROM certificate_requests WHERE finished_at IS NULL AND status NOT IN ('needs_approval', 'needs_go_ahead') AND next_try_at <= now()

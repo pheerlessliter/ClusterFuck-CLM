@@ -156,7 +156,7 @@ func (w *Worker) link(f finding) string {
 	}
 	path := map[string]string{
 		"certificate": "/certificates/" + f.ID.String(), "request": "/certificates/" + f.ID.String(), "override": "/certificates/" + f.ID.String(), "deployment": "/locations/platforms?problem=1",
-		"location": "/locations", "domain": "/domains", "integration": "/integrations",
+		"replacement": "/replacements/" + f.ID.String(), "location": "/locations", "domain": "/domains", "integration": "/integrations",
 	}[f.Kind]
 	return strings.TrimSuffix(w.PublicURL, "/") + path
 }

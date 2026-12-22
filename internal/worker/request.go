@@ -45,7 +45,7 @@ func (w *Worker) scheduleRenewals(ctx context.Context) error {
 			-- Someone may have renewed it elsewhere. If it can be installed from
 			-- here, that one still has to be.
 			AND (d.id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM certificates n WHERE md5(n.name_key) = md5(c.name_key)
-				AND n.not_after > c.not_after AND n.revoked_at IS NULL))
+				AND n.not_after > c.not_after AND n.revoked_at IS NULL AND NOT replaced_here(n.id)))
 		ON CONFLICT DO NOTHING`, Automatic, integrations.IssuingSetting, integrations.IssuingOn)
 	return err
 }
@@ -75,17 +75,21 @@ type request struct {
 	GoesLive      bool
 	Certificate   *uuid.UUID // the new one
 	Chain         string
+	Moves         bool // to another CA, which does not know the current one
 }
 
 // certificateRequest takes a request one step further.
 func (w *Worker) certificateRequest(ctx context.Context, j job) error {
 	rows, err := w.Store.Query(ctx, `
-		SELECT r.id, m.id, r.renewal, r.status, m.names, m.key_type, m.integration_id, m.profile, m.fields, m.owner_team_id,
+		SELECT r.id, m.id, r.renewal, r.status, m.names, m.key_type, x.integration_id, x.profile, x.fields, m.owner_team_id,
 			r.csr, r.public_key, r.external_id, r.sent_at,
-			(SELECT external_id FROM sightings s WHERE s.certificate_id = m.certificate_id AND s.integration_id = m.integration_id
+			(SELECT external_id FROM sightings s WHERE s.certificate_id = m.certificate_id AND s.integration_id = x.integration_id
 				AND s.external_id IS NOT NULL LIMIT 1),
-			r.installs, r.deployment_id, r.change_id, r.started_at, r.uploaded_at, r.step_at, r.accepted, m.goes_live, r.certificate_id, r.chain
-		FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id WHERE r.id = $1`, *j.RequestID)
+			r.installs, r.deployment_id, r.change_id, r.started_at, r.uploaded_at, r.step_at, r.accepted, m.goes_live, r.certificate_id, r.chain, r.moves
+		FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id
+		CROSS JOIN LATERAL (SELECT r.integration_id, r.profile, r.fields WHERE r.moves
+			UNION ALL SELECT m.integration_id, m.profile, m.fields WHERE NOT r.moves) x
+		WHERE r.id = $1`, *j.RequestID)
 	if err != nil {
 		return err
 	}
@@ -115,14 +119,14 @@ const maybeIssued = "The CA may have issued the certificate anyway. If it did, t
 
 func (w *Worker) issuer(ctx context.Context, id *uuid.UUID) (integrations.Issuer, error) {
 	if id == nil {
-		return nil, errors.New("The integration that issued it was removed")
+		return nil, errors.New("The integration with the CA was removed")
 	}
 	return Issuer(ctx, w.Store, w.Kinds, w.Secrets, *id)
 }
 
 func (w *Worker) send(ctx context.Context, j job, r request) error {
 	order := integrations.Order{Reference: "ClusterFuck CLM request " + r.ID.String(), Names: r.Names, Profile: r.Profile, Fields: r.Fields}
-	if r.Renewal {
+	if r.Renewal && !r.Moves {
 		if r.Replaces == nil {
 			return w.fail(ctx, j, r, "The CA's record of the current certificate is not known, so there is nothing to renew")
 		}
@@ -254,6 +258,7 @@ func issued(text, publicKey string) (cert *certs.Certificate, chain string, err 
 func settle(ctx context.Context, tx pgx.Tx, id uuid.UUID, c *certs.Certificate) error {
 	var managed uuid.UUID
 	var requester string
+	var request uuid.UUID
 	var installs bool
 	err := tx.QueryRow(ctx, `UPDATE certificate_requests SET certificate_id = $1, step_at = now(), next_try_at = now(),
 			status = CASE WHEN NOT installs THEN 'issued' WHEN status = 'waiting' THEN 'installing' ELSE status END,
@@ -261,7 +266,7 @@ func settle(ctx context.Context, tx pgx.Tx, id uuid.UUID, c *certs.Certificate) 
 			finished_at = CASE WHEN installs AND status = 'waiting' THEN NULL ELSE now() END
 		WHERE id = (SELECT id FROM certificate_requests WHERE public_key = $2 AND status IN ('waiting', 'failed')
 			AND (NOT installs OR certificate_id IS NULL) ORDER BY created_at DESC LIMIT 1)
-		RETURNING managed_id, requester, installs`, id, c.PublicKey).Scan(&managed, &requester, &installs)
+		RETURNING id, managed_id, requester, installs`, id, c.PublicKey).Scan(&request, &managed, &requester, &installs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -273,8 +278,12 @@ func settle(ctx context.Context, tx pgx.Tx, id uuid.UUID, c *certs.Certificate) 
 		return err
 	}
 	if !installs {
-		if _, err := tx.Exec(ctx, `UPDATE managed_certificates SET certificate_id = $1 WHERE id = $2
-			AND NOT EXISTS (SELECT 1 FROM certificates WHERE id = certificate_id AND not_after > $3)`, id, managed, c.NotAfter); err != nil {
+		// The answer to an older request can arrive after that of a newer one.
+		if _, err := tx.Exec(ctx, `UPDATE managed_certificates m SET certificate_id = $1, integration_id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END,
+			profile = CASE WHEN r.moves THEN r.profile ELSE m.profile END, profile_name = CASE WHEN r.moves THEN r.profile_name ELSE m.profile_name END,
+			fields = CASE WHEN r.moves THEN r.fields ELSE m.fields END
+			FROM certificate_requests r WHERE r.id = $2 AND m.id = r.managed_id
+				AND NOT EXISTS (SELECT 1 FROM certificate_requests later WHERE later.certificate_id = m.certificate_id AND later.created_at > r.created_at)`, id, request); err != nil {
 			return err
 		}
 	}

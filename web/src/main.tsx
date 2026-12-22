@@ -7,6 +7,7 @@ import { atLeast, queryClient } from "./api";
 import { Hostnames, Platforms } from "./locations";
 import { Domains, Integrations } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
+import { ReplacementPage } from "./replacements";
 import { SignIn, signOut, useSession } from "./session";
 import "./style.css";
 import { ErrorNote } from "./ui";
@@ -50,6 +51,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Inventory />} />
         <Route path="/certificates/:id" element={<CertificatePage />} />
+        <Route path="/replacements/:id" element={<ReplacementPage />} />
         <Route path="/locations" element={<Hostnames />} />
         <Route path="/locations/platforms" element={<Platforms />} />
         <Route path="/domains" element={<Domains />} />
