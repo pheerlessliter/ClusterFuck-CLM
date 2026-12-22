@@ -44,6 +44,16 @@ jobs:
         run: docker compose --file compose.portainer.yaml config --quiet
         env:
           CLM_DB_PASSWORD: test
+      - name: The scanner starts and reaches the server
+        run: |
+          docker build --target scanner --tag scanner .
+          docker run --rm --network host -e CLM_URL=http://localhost:8080 -e CLM_SCANNER_TOKEN=wrong --detach --name scanner scanner
+          timeout 30 sh -c 'until docker logs scanner 2>&1 | grep "does not know this token"; do sleep 1; done'
+      - name: The scanner stack is valid
+        run: docker compose --file compose.scanner.yaml config --quiet
+        env:
+          CLM_URL: http://localhost:8080
+          CLM_SCANNER_TOKEN: test
       - if: failure()
         run: docker compose logs
   publish:
@@ -89,3 +99,23 @@ jobs:
           build-args: VERSION=${{ steps.version.outputs.full }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - id: scanner
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-scanner
+          tags: |
+            type=ref,event=branch
+            type=sha
+            type=raw,value=${{ steps.version.outputs.minor }}
+            type=raw,value=${{ steps.version.outputs.full }},priority=900
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          target: scanner
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.scanner.outputs.tags }}
+          labels: ${{ steps.scanner.outputs.labels }}
+          build-args: VERSION=${{ steps.version.outputs.full }}
+          cache-from: type=gha,scope=scanner
+          cache-to: type=gha,mode=max,scope=scanner

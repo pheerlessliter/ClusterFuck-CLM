@@ -1,0 +1,11 @@
+# A scanner, to run on a Docker host inside a network that you want to search.
+# Add it on the Scanners page first, which shows its token. "Scanners" in the
+# README explains the settings.
+services:
+  scanner:
+    image: ghcr.io/pheerlessliter/clusterfuck-clm-scanner:${CLM_TAG:-main}
+    pull_policy: always
+    environment:
+      CLM_URL: ${CLM_URL:?Set CLM_URL to the address of ClusterFuck CLM}
+      CLM_SCANNER_TOKEN: ${CLM_SCANNER_TOKEN:?Set CLM_SCANNER_TOKEN to the token of this scanner}
+    restart: unless-stopped

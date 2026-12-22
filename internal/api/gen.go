@@ -329,6 +329,27 @@ func (e Role) Valid() bool {
 	}
 }
 
+// Defines values for ScannerInputAdds.
+const (
+	ScannerInputAddsAll    ScannerInputAdds = "all"
+	ScannerInputAddsIssued ScannerInputAdds = "issued"
+	ScannerInputAddsNone   ScannerInputAdds = "none"
+)
+
+// Valid indicates whether the value is a known member of the ScannerInputAdds enum.
+func (e ScannerInputAdds) Valid() bool {
+	switch e {
+	case ScannerInputAddsAll:
+		return true
+	case ScannerInputAddsIssued:
+		return true
+	case ScannerInputAddsNone:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SightingSource.
 const (
 	SightingSourceImport      SightingSource = "import"
@@ -897,6 +918,14 @@ type KeyBundle struct {
 // KeyType defines model for KeyType.
 type KeyType string
 
+// LeftOutCertificate defines model for LeftOutCertificate.
+type LeftOutCertificate struct {
+	Issuer   string    `json:"issuer"`
+	Name     string    `json:"name"`
+	NotAfter time.Time `json:"notAfter"`
+	Sha256   string    `json:"sha256"`
+}
+
 // LiveHours defines model for LiveHours.
 type LiveHours struct {
 	// Days The days on which the hours begin. 0 is Sunday
@@ -974,6 +1003,14 @@ type NewApiToken struct {
 
 // NewPassword defines model for NewPassword.
 type NewPassword = string
+
+// NewScanner defines model for NewScanner.
+type NewScanner struct {
+	Scanner Scanner `json:"scanner"`
+
+	// Token Shown only once
+	Token string `json:"token"`
+}
 
 // Profile defines model for Profile.
 type Profile struct {
@@ -1170,12 +1207,141 @@ type RoleGroupsInput struct {
 	Operator GroupNames `json:"operator"`
 }
 
+// ScanResults defines model for ScanResults.
+type ScanResults struct {
+	// Position Everything before this has been tried and reported
+	Position int64              `json:"position"`
+	ScanId   openapi_types.UUID `json:"scanId"`
+	Servers  []struct {
+		Address      string   `json:"address"`
+		Certificates []string `json:"certificates"`
+		DnsName      string   `json:"dnsName"`
+		Port         int      `json:"port"`
+	} `json:"servers"`
+}
+
+// ScanWork defines model for ScanWork.
+type ScanWork struct {
+	// Scan Null if there is nothing to do yet
+	Scan *struct {
+		Excluded  []string           `json:"excluded"`
+		Id        openapi_types.UUID `json:"id"`
+		PerSecond int                `json:"perSecond"`
+		Ports     string             `json:"ports"`
+
+		// Position Where to start
+		Position int64    `json:"position"`
+		Ranges   []string `json:"ranges"`
+
+		// Size If the scanner counts another number, its version does not fit
+		Size int64 `json:"size"`
+	} `json:"scan"`
+}
+
+// ScannedServer defines model for ScannedServer.
+type ScannedServer struct {
+	Address      string                `json:"address"`
+	Certificates []LocationCertificate `json:"certificates"`
+
+	// Current False once three complete scans in a row did not find it
+	Current bool `json:"current"`
+
+	// DnsName What the DNS of that network calls the address. Can be empty
+	DnsName   string             `json:"dnsName"`
+	FirstSeen time.Time          `json:"firstSeen"`
+	Id        openapi_types.UUID `json:"id"`
+	LastSeen  time.Time          `json:"lastSeen"`
+
+	// LeftOut Certificates that were not added to the inventory
+	LeftOut []LeftOutCertificate `json:"leftOut"`
+	Port    int                  `json:"port"`
+
+	// Scanner Name of the scanner
+	Scanner string `json:"scanner"`
+}
+
+// ScannedServerPage defines model for ScannedServerPage.
+type ScannedServerPage struct {
+	Items []ScannedServer `json:"items"`
+	Total int             `json:"total"`
+}
+
+// Scanner defines model for Scanner.
+type Scanner struct {
+	// Connected Whether it has been heard from in the last few minutes
+	Connected bool               `json:"connected"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// LastScanAt When the last complete scan ended
+	LastScanAt *time.Time `json:"lastScanAt"`
+	LastSeenAt *time.Time `json:"lastSeenAt"`
+
+	// NextScanAt Null if it is turned off or a scan is under way
+	NextScanAt *time.Time `json:"nextScanAt"`
+
+	// Scan The scan under way
+	Scan *struct {
+		// Position How many of those connections are done
+		Position  int64     `json:"position"`
+		StartedAt time.Time `json:"startedAt"`
+	} `json:"scan"`
+
+	// ServerCount Addresses and ports where the last scans found a certificate
+	ServerCount int          `json:"serverCount"`
+	Settings    ScannerInput `json:"settings"`
+
+	// Size Connections that one scan tries. Divide by perSecond for how long that takes
+	Size int64 `json:"size"`
+
+	// Version Empty until it first connects
+	Version string `json:"version"`
+}
+
+// ScannerInput defines model for ScannerInput.
+type ScannerInput struct {
+	// Adds Which certificates to add to the inventory when they are not there
+	// yet: all, those that are not self-signed, or none. Known ones always
+	// get the server as a location.
+	Adds    ScannerInputAdds `json:"adds"`
+	Enabled bool             `json:"enabled"`
+
+	// Excluded Never connect to these. Written like the ranges
+	Excluded []string `json:"excluded"`
+	Name     Name     `json:"name"`
+
+	// PerSecond Connections to start each second
+	PerSecond int `json:"perSecond"`
+
+	// Ports Ports and ranges, or `all`. Ports 9100 to 9107 are only scanned when
+	// listed one by one, because printers print what they receive there.
+	//
+	//
+	// Example: 443, 8000-8100
+	Ports string `json:"ports"`
+
+	// Ranges Subnets, ranges such as 10.1.0.5-10.1.0.20, and addresses
+	Ranges []string `json:"ranges"`
+
+	// ScanMinutes Minutes from the start of one scan to the start of the next
+	//
+	// Example: 1440
+	ScanMinutes int `json:"scanMinutes"`
+}
+
+// ScannerInputAdds Which certificates to add to the inventory when they are not there
+// yet: all, those that are not self-signed, or none. Known ones always
+// get the server as a location.
+type ScannerInputAdds string
+
 // Sighting defines model for Sighting.
 type Sighting struct {
 	// Current False once a later check no longer finds it there
 	Current      bool                `json:"current"`
 	DeploymentId *openapi_types.UUID `json:"deploymentId"`
-	FirstSeen    time.Time           `json:"firstSeen"`
+
+	// DnsName What the DNS of the scanner's network calls that address. Can be empty
+	DnsName   string    `json:"dnsName"`
+	FirstSeen time.Time `json:"firstSeen"`
 
 	// InUse False if a platform only stores it and serves it nowhere
 	InUse bool `json:"inUse"`
@@ -1189,7 +1355,10 @@ type Sighting struct {
 	// Example: www.example.com:443
 	Location   *string             `json:"location"`
 	LocationId *openapi_types.UUID `json:"locationId"`
-	Source     SightingSource      `json:"source"`
+
+	// Scanner Name of the scanner that found it. The location is then an address
+	Scanner *string        `json:"scanner"`
+	Source  SightingSource `json:"source"`
 }
 
 // SightingSource defines model for Sighting.Source.
@@ -1549,6 +1718,20 @@ type GoAheadReplacementJSONBody struct {
 	Question string `json:"question"`
 }
 
+// ListScannedServersParams defines parameters for ListScannedServers.
+type ListScannedServersParams struct {
+	// Q Matches the address, its DNS name or the name of a certificate there
+	Q         *string             `form:"q,omitempty" json:"q,omitempty"`
+	ScannerId *openapi_types.UUID `form:"scannerId,omitempty" json:"scannerId,omitempty"`
+	Limit     *Limit              `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset    *Offset             `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// AskForWorkJSONBody defines body for AskForWork for application/json ContentType.
+type AskForWorkJSONBody struct {
+	Version string `json:"version"`
+}
+
 // SignInJSONBody defines body for SignIn for application/json ContentType.
 type SignInJSONBody struct {
 	Password string `json:"password"`
@@ -1630,6 +1813,18 @@ type GoAheadReplacementJSONRequestBody GoAheadReplacementJSONBody
 
 // SetRoleGroupsJSONRequestBody defines body for SetRoleGroups for application/json ContentType.
 type SetRoleGroupsJSONRequestBody = RoleGroupsInput
+
+// ReportScanJSONRequestBody defines body for ReportScan for application/json ContentType.
+type ReportScanJSONRequestBody = ScanResults
+
+// AskForWorkJSONRequestBody defines body for AskForWork for application/json ContentType.
+type AskForWorkJSONRequestBody AskForWorkJSONBody
+
+// CreateScannerJSONRequestBody defines body for CreateScanner for application/json ContentType.
+type CreateScannerJSONRequestBody = ScannerInput
+
+// UpdateScannerJSONRequestBody defines body for UpdateScanner for application/json ContentType.
+type UpdateScannerJSONRequestBody = ScannerInput
 
 // SignInJSONRequestBody defines body for SignIn for application/json ContentType.
 type SignInJSONRequestBody SignInJSONBody
@@ -1783,6 +1978,36 @@ type ServerInterface interface {
 	// SetRoleGroups Set which single sign-on groups give which role
 	// (PUT /role-groups)
 	SetRoleGroups(w http.ResponseWriter, r *http.Request)
+	// ListScannedServers List where scanners found certificates
+	// (GET /scanned-servers)
+	ListScannedServers(w http.ResponseWriter, r *http.Request, params ListScannedServersParams)
+	// ReportScan Report what a scanner found
+	// (POST /scanner/results)
+	ReportScan(w http.ResponseWriter, r *http.Request)
+	// AskForWork What a scanner should do now
+	// (POST /scanner/work)
+	AskForWork(w http.ResponseWriter, r *http.Request)
+	// ListScanners List scanners
+	// (GET /scanners)
+	ListScanners(w http.ResponseWriter, r *http.Request)
+	// CreateScanner Add a scanner
+	// (POST /scanners)
+	CreateScanner(w http.ResponseWriter, r *http.Request)
+	// DeleteScanner Remove a scanner
+	// (DELETE /scanners/{id})
+	DeleteScanner(w http.ResponseWriter, r *http.Request, id Id)
+	// GetScanner One scanner
+	// (GET /scanners/{id})
+	GetScanner(w http.ResponseWriter, r *http.Request, id Id)
+	// UpdateScanner Change a scanner
+	// (PUT /scanners/{id})
+	UpdateScanner(w http.ResponseWriter, r *http.Request, id Id)
+	// StartScan Scan now
+	// (POST /scanners/{id}/scan)
+	StartScan(w http.ResponseWriter, r *http.Request, id Id)
+	// ReplaceScannerToken Give a scanner a new token
+	// (POST /scanners/{id}/token)
+	ReplaceScannerToken(w http.ResponseWriter, r *http.Request, id Id)
 	// SignOut End the current session
 	// (DELETE /session)
 	SignOut(w http.ResponseWriter, r *http.Request)
@@ -3135,6 +3360,264 @@ func (siw *ServerInterfaceWrapper) SetRoleGroups(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// ListScannedServers operation middleware
+func (siw *ServerInterfaceWrapper) ListScannedServers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListScannedServersParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "scannerId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "scannerId", r.URL.Query(), &params.ScannerId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "scannerId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "scannerId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListScannedServers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReportScan operation middleware
+func (siw *ServerInterfaceWrapper) ReportScan(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReportScan(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// AskForWork operation middleware
+func (siw *ServerInterfaceWrapper) AskForWork(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.AskForWork(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListScanners operation middleware
+func (siw *ServerInterfaceWrapper) ListScanners(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListScanners(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateScanner operation middleware
+func (siw *ServerInterfaceWrapper) CreateScanner(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateScanner(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteScanner operation middleware
+func (siw *ServerInterfaceWrapper) DeleteScanner(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteScanner(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetScanner operation middleware
+func (siw *ServerInterfaceWrapper) GetScanner(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetScanner(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateScanner operation middleware
+func (siw *ServerInterfaceWrapper) UpdateScanner(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateScanner(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartScan operation middleware
+func (siw *ServerInterfaceWrapper) StartScan(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartScan(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ReplaceScannerToken operation middleware
+func (siw *ServerInterfaceWrapper) ReplaceScannerToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ReplaceScannerToken(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // SignOut operation middleware
 func (siw *ServerInterfaceWrapper) SignOut(w http.ResponseWriter, r *http.Request) {
 
@@ -3624,6 +4107,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/integrations/{id}", wrapper.DeleteIntegration)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/integrations/{id}", wrapper.UpdateIntegration)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/integrations/{id}/sync", wrapper.SyncIntegration)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scanners", wrapper.ListScanners)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/scanners", wrapper.CreateScanner)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/scanners/{id}", wrapper.DeleteScanner)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scanners/{id}", wrapper.GetScanner)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/scanners/{id}", wrapper.UpdateScanner)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/scanners/{id}/token", wrapper.ReplaceScannerToken)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/scanners/{id}/scan", wrapper.StartScan)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scanned-servers", wrapper.ListScannedServers)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/scanner/work", wrapper.AskForWork)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/scanner/results", wrapper.ReportScan)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/jobs/{id}", wrapper.GetJob)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/teams", wrapper.ListTeams)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/teams", wrapper.CreateTeam)
@@ -5196,6 +5689,384 @@ func (response SetRoleGroupsdefaultJSONResponse) VisitSetRoleGroupsResponse(w ht
 	return err
 }
 
+type ListScannedServersRequestObject struct {
+	Params ListScannedServersParams
+}
+
+type ListScannedServersResponseObject interface {
+	VisitListScannedServersResponse(w http.ResponseWriter) error
+}
+
+type ListScannedServers200JSONResponse ScannedServerPage
+
+func (response ListScannedServers200JSONResponse) VisitListScannedServersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScannedServersdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListScannedServersdefaultJSONResponse) VisitListScannedServersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReportScanRequestObject struct {
+	Body *ReportScanJSONRequestBody
+}
+
+type ReportScanResponseObject interface {
+	VisitReportScanResponse(w http.ResponseWriter) error
+}
+
+type ReportScan204Response struct {
+}
+
+func (response ReportScan204Response) VisitReportScanResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ReportScandefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ReportScandefaultJSONResponse) VisitReportScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AskForWorkRequestObject struct {
+	Body *AskForWorkJSONRequestBody
+}
+
+type AskForWorkResponseObject interface {
+	VisitAskForWorkResponse(w http.ResponseWriter) error
+}
+
+type AskForWork200JSONResponse ScanWork
+
+func (response AskForWork200JSONResponse) VisitAskForWorkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type AskForWorkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response AskForWorkdefaultJSONResponse) VisitAskForWorkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScannersRequestObject struct {
+}
+
+type ListScannersResponseObject interface {
+	VisitListScannersResponse(w http.ResponseWriter) error
+}
+
+type ListScanners200JSONResponse []Scanner
+
+func (response ListScanners200JSONResponse) VisitListScannersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScannersdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListScannersdefaultJSONResponse) VisitListScannersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateScannerRequestObject struct {
+	Body *CreateScannerJSONRequestBody
+}
+
+type CreateScannerResponseObject interface {
+	VisitCreateScannerResponse(w http.ResponseWriter) error
+}
+
+type CreateScanner201JSONResponse NewScanner
+
+func (response CreateScanner201JSONResponse) VisitCreateScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateScannerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateScannerdefaultJSONResponse) VisitCreateScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteScannerRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type DeleteScannerResponseObject interface {
+	VisitDeleteScannerResponse(w http.ResponseWriter) error
+}
+
+type DeleteScanner204Response struct {
+}
+
+func (response DeleteScanner204Response) VisitDeleteScannerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteScannerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteScannerdefaultJSONResponse) VisitDeleteScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScannerRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetScannerResponseObject interface {
+	VisitGetScannerResponse(w http.ResponseWriter) error
+}
+
+type GetScanner200JSONResponse Scanner
+
+func (response GetScanner200JSONResponse) VisitGetScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScannerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetScannerdefaultJSONResponse) VisitGetScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateScannerRequestObject struct {
+	Id   Id `json:"id"`
+	Body *UpdateScannerJSONRequestBody
+}
+
+type UpdateScannerResponseObject interface {
+	VisitUpdateScannerResponse(w http.ResponseWriter) error
+}
+
+type UpdateScanner200JSONResponse Scanner
+
+func (response UpdateScanner200JSONResponse) VisitUpdateScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateScannerdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateScannerdefaultJSONResponse) VisitUpdateScannerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartScanRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type StartScanResponseObject interface {
+	VisitStartScanResponse(w http.ResponseWriter) error
+}
+
+type StartScan202JSONResponse Scanner
+
+func (response StartScan202JSONResponse) VisitStartScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartScandefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartScandefaultJSONResponse) VisitStartScanResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceScannerTokenRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type ReplaceScannerTokenResponseObject interface {
+	VisitReplaceScannerTokenResponse(w http.ResponseWriter) error
+}
+
+type ReplaceScannerToken200JSONResponse NewScanner
+
+func (response ReplaceScannerToken200JSONResponse) VisitReplaceScannerTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ReplaceScannerTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ReplaceScannerTokendefaultJSONResponse) VisitReplaceScannerTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type SignOutRequestObject struct {
 }
 
@@ -5992,6 +6863,36 @@ type StrictServerInterface interface {
 	// SetRoleGroups Set which single sign-on groups give which role
 	// (PUT /role-groups)
 	SetRoleGroups(ctx context.Context, request SetRoleGroupsRequestObject) (SetRoleGroupsResponseObject, error)
+	// ListScannedServers List where scanners found certificates
+	// (GET /scanned-servers)
+	ListScannedServers(ctx context.Context, request ListScannedServersRequestObject) (ListScannedServersResponseObject, error)
+	// ReportScan Report what a scanner found
+	// (POST /scanner/results)
+	ReportScan(ctx context.Context, request ReportScanRequestObject) (ReportScanResponseObject, error)
+	// AskForWork What a scanner should do now
+	// (POST /scanner/work)
+	AskForWork(ctx context.Context, request AskForWorkRequestObject) (AskForWorkResponseObject, error)
+	// ListScanners List scanners
+	// (GET /scanners)
+	ListScanners(ctx context.Context, request ListScannersRequestObject) (ListScannersResponseObject, error)
+	// CreateScanner Add a scanner
+	// (POST /scanners)
+	CreateScanner(ctx context.Context, request CreateScannerRequestObject) (CreateScannerResponseObject, error)
+	// DeleteScanner Remove a scanner
+	// (DELETE /scanners/{id})
+	DeleteScanner(ctx context.Context, request DeleteScannerRequestObject) (DeleteScannerResponseObject, error)
+	// GetScanner One scanner
+	// (GET /scanners/{id})
+	GetScanner(ctx context.Context, request GetScannerRequestObject) (GetScannerResponseObject, error)
+	// UpdateScanner Change a scanner
+	// (PUT /scanners/{id})
+	UpdateScanner(ctx context.Context, request UpdateScannerRequestObject) (UpdateScannerResponseObject, error)
+	// StartScan Scan now
+	// (POST /scanners/{id}/scan)
+	StartScan(ctx context.Context, request StartScanRequestObject) (StartScanResponseObject, error)
+	// ReplaceScannerToken Give a scanner a new token
+	// (POST /scanners/{id}/token)
+	ReplaceScannerToken(ctx context.Context, request ReplaceScannerTokenRequestObject) (ReplaceScannerTokenResponseObject, error)
 	// SignOut End the current session
 	// (DELETE /session)
 	SignOut(ctx context.Context, request SignOutRequestObject) (SignOutResponseObject, error)
@@ -7231,6 +8132,286 @@ func (sh *strictHandler) SetRoleGroups(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetRoleGroupsResponseObject); ok {
 		if err := validResponse.VisitSetRoleGroupsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListScannedServers operation middleware
+func (sh *strictHandler) ListScannedServers(w http.ResponseWriter, r *http.Request, params ListScannedServersParams) {
+	var request ListScannedServersRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListScannedServers(ctx, request.(ListScannedServersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListScannedServers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListScannedServersResponseObject); ok {
+		if err := validResponse.VisitListScannedServersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReportScan operation middleware
+func (sh *strictHandler) ReportScan(w http.ResponseWriter, r *http.Request) {
+	var request ReportScanRequestObject
+
+	var body ReportScanJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReportScan(ctx, request.(ReportScanRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReportScan")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReportScanResponseObject); ok {
+		if err := validResponse.VisitReportScanResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// AskForWork operation middleware
+func (sh *strictHandler) AskForWork(w http.ResponseWriter, r *http.Request) {
+	var request AskForWorkRequestObject
+
+	var body AskForWorkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.AskForWork(ctx, request.(AskForWorkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "AskForWork")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(AskForWorkResponseObject); ok {
+		if err := validResponse.VisitAskForWorkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListScanners operation middleware
+func (sh *strictHandler) ListScanners(w http.ResponseWriter, r *http.Request) {
+	var request ListScannersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListScanners(ctx, request.(ListScannersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListScanners")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListScannersResponseObject); ok {
+		if err := validResponse.VisitListScannersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateScanner operation middleware
+func (sh *strictHandler) CreateScanner(w http.ResponseWriter, r *http.Request) {
+	var request CreateScannerRequestObject
+
+	var body CreateScannerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateScanner(ctx, request.(CreateScannerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateScanner")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateScannerResponseObject); ok {
+		if err := validResponse.VisitCreateScannerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteScanner operation middleware
+func (sh *strictHandler) DeleteScanner(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DeleteScannerRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteScanner(ctx, request.(DeleteScannerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteScanner")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteScannerResponseObject); ok {
+		if err := validResponse.VisitDeleteScannerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetScanner operation middleware
+func (sh *strictHandler) GetScanner(w http.ResponseWriter, r *http.Request, id Id) {
+	var request GetScannerRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetScanner(ctx, request.(GetScannerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetScanner")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetScannerResponseObject); ok {
+		if err := validResponse.VisitGetScannerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateScanner operation middleware
+func (sh *strictHandler) UpdateScanner(w http.ResponseWriter, r *http.Request, id Id) {
+	var request UpdateScannerRequestObject
+
+	request.Id = id
+
+	var body UpdateScannerJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateScanner(ctx, request.(UpdateScannerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateScanner")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateScannerResponseObject); ok {
+		if err := validResponse.VisitUpdateScannerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartScan operation middleware
+func (sh *strictHandler) StartScan(w http.ResponseWriter, r *http.Request, id Id) {
+	var request StartScanRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartScan(ctx, request.(StartScanRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartScan")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartScanResponseObject); ok {
+		if err := validResponse.VisitStartScanResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ReplaceScannerToken operation middleware
+func (sh *strictHandler) ReplaceScannerToken(w http.ResponseWriter, r *http.Request, id Id) {
+	var request ReplaceScannerTokenRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ReplaceScannerToken(ctx, request.(ReplaceScannerTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ReplaceScannerToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ReplaceScannerTokenResponseObject); ok {
+		if err := validResponse.VisitReplaceScannerTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

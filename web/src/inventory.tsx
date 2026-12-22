@@ -408,6 +408,11 @@ function SightingList({ items }: { items: Schemas["Sighting"][] }) {
         <li key={s.locationId ?? s.deploymentId}>
           <strong>{s.location}</strong>
           {s.deploymentId && <small>Reported by {s.integration}</small>}
+          {s.scanner && (
+            <small>
+              {s.dnsName && `${s.dnsName}, `}found by the scanner {s.scanner}
+            </small>
+          )}
           <small>
             Since {formatDate(s.firstSeen)}, last seen {fromNow(s.lastSeen)}
           </small>

@@ -7,7 +7,8 @@ info:
 
     Every operation declares `x-min-role`: the lowest role that may call it
     (viewer < member < operator < admin). Ownership rules are applied on top.
-    `x-min-role: public` needs no sign-in.
+    `x-min-role: public` needs no sign-in. `x-min-role: scanner` is for the
+    scanners themselves, with the token of one instead of a person's.
 servers:
   - url: /api/v1
 security:
@@ -22,6 +23,7 @@ tags:
   - name: Replacements
   - name: Workflows
   - name: Integrations
+  - name: Scanners
   - name: Access
   - name: System
 paths:
@@ -980,6 +982,187 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
         default: { $ref: "#/components/responses/Error" }
+  /scanners:
+    get:
+      operationId: listScanners
+      tags: [Scanners]
+      summary: List scanners
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/Scanner" }
+        default: { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createScanner
+      tags: [Scanners]
+      summary: Add a scanner
+      description: |
+        A scanner is a small program that you run inside a network. The first
+        scan starts as soon as it connects with the token, which is only shown
+        here.
+      x-min-role: admin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScannerInput" }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewScanner" }
+        default: { $ref: "#/components/responses/Error" }
+  /scanners/{id}:
+    get:
+      operationId: getScanner
+      tags: [Scanners]
+      summary: One scanner
+      x-min-role: viewer
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scanner" }
+        default: { $ref: "#/components/responses/Error" }
+    put:
+      operationId: updateScanner
+      tags: [Scanners]
+      summary: Change a scanner
+      description: If what it scans changes, a scan under way starts over.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScannerInput" }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scanner" }
+        default: { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteScanner
+      tags: [Scanners]
+      summary: Remove a scanner
+      description: |
+        Its token stops working, and the servers it found are forgotten.
+        Certificates it added stay in the inventory.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "204": { description: Removed }
+        default: { $ref: "#/components/responses/Error" }
+  /scanners/{id}/token:
+    post:
+      operationId: replaceScannerToken
+      tags: [Scanners]
+      summary: Give a scanner a new token
+      description: The old one stops working at once.
+      x-min-role: admin
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NewScanner" }
+        default: { $ref: "#/components/responses/Error" }
+  /scanners/{id}/scan:
+    post:
+      operationId: startScan
+      tags: [Scanners]
+      summary: Scan now
+      description: |
+        The scanner starts when it next asks for work, within seconds if it is
+        connected. Does nothing if a scan is under way.
+      x-min-role: operator
+      parameters: [{ $ref: "#/components/parameters/Id" }]
+      responses:
+        "202":
+          description: Accepted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Scanner" }
+        default: { $ref: "#/components/responses/Error" }
+  /scanned-servers:
+    get:
+      operationId: listScannedServers
+      tags: [Scanners]
+      summary: List where scanners found certificates
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          description: Matches the address, its DNS name or the name of a certificate there
+          schema: { type: string, maxLength: 200 }
+        - name: scannerId
+          in: query
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScannedServerPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /scanner/work:
+    post:
+      operationId: askForWork
+      tags: [Scanners]
+      summary: What a scanner should do now
+      description: |
+        For scanners. If a scan was under way, such as before a restart, it is
+        given again with the position that was reached.
+      x-min-role: scanner
+      security: [{ scanner: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version: { type: string, maxLength: 50 }
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ScanWork" }
+        default: { $ref: "#/components/responses/Error" }
+  /scanner/results:
+    post:
+      operationId: reportScan
+      tags: [Scanners]
+      summary: Report what a scanner found
+      description: |
+        For scanners. Can be repeated safely. The scan ends when the position
+        reaches its size. Error code `scan_ended` means that this scan is no
+        longer wanted, and to ask for work again.
+      x-min-role: scanner
+      security: [{ scanner: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ScanResults" }
+      responses:
+        "204": { description: Saved }
+        default: { $ref: "#/components/responses/Error" }
   /jobs/{id}:
     get:
       operationId: getJob
@@ -1175,6 +1358,7 @@ components:
   securitySchemes:
     session: { type: apiKey, in: cookie, name: clm_session }
     token: { type: http, scheme: bearer }
+    scanner: { type: http, scheme: bearer }
   parameters:
     Id:
       name: id
@@ -1609,13 +1793,15 @@ components:
         chain: { type: string, description: "PEM of what the CA sent along with it. Can be empty" }
     Sighting:
       type: object
-      required: [source, locationId, location, deploymentId, integration, firstSeen, lastSeen, current, inUse]
+      required: [source, locationId, location, dnsName, scanner, deploymentId, integration, firstSeen, lastSeen, current, inUse]
       properties:
         source: { type: string, enum: [scan, import, integration] }
         integration: { type: string, nullable: true, description: Name of the integration that reported it }
         locationId: { type: string, format: uuid, nullable: true }
         deploymentId: { type: string, format: uuid, nullable: true }
         location: { type: string, nullable: true, example: "www.example.com:443", description: "The hostname that was checked, or the name of the deployment" }
+        scanner: { type: string, nullable: true, description: Name of the scanner that found it. The location is then an address }
+        dnsName: { type: string, description: "What the DNS of the scanner's network calls that address. Can be empty" }
         firstSeen: { type: string, format: date-time }
         lastSeen: { type: string, format: date-time }
         current: { type: boolean, description: False once a later check no longer finds it there }
@@ -1790,6 +1976,132 @@ components:
         certificateCount: { type: integer }
         domainCount: { type: integer }
         deploymentCount: { type: integer, description: "Places on the platform that serve certificates, even if it does not share the certificates themselves" }
+    ScannerInput:
+      type: object
+      required: [name, enabled, ranges, excluded, ports, perSecond, scanMinutes, adds]
+      properties:
+        name: { $ref: "#/components/schemas/Name" }
+        enabled: { type: boolean }
+        ranges:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: { type: string, maxLength: 100, example: 10.1.0.0/24 }
+          description: Subnets, ranges such as 10.1.0.5-10.1.0.20, and addresses
+        excluded:
+          type: array
+          maxItems: 500
+          items: { type: string, maxLength: 100 }
+          description: Never connect to these. Written like the ranges
+        ports:
+          type: string
+          maxLength: 2000
+          example: "443, 8000-8100"
+          description: |
+            Ports and ranges, or `all`. Ports 9100 to 9107 are only scanned when
+            listed one by one, because printers print what they receive there.
+        perSecond: { type: integer, minimum: 1, maximum: 1000, description: Connections to start each second }
+        scanMinutes: { type: integer, minimum: 5, maximum: 43200, example: 1440, description: Minutes from the start of one scan to the start of the next }
+        adds:
+          type: string
+          enum: [all, issued, none]
+          description: |
+            Which certificates to add to the inventory when they are not there
+            yet: all, those that are not self-signed, or none. Known ones always
+            get the server as a location.
+    Scanner:
+      type: object
+      required: [id, settings, version, connected, lastSeenAt, size, scan, lastScanAt, nextScanAt, serverCount]
+      properties:
+        id: { type: string, format: uuid }
+        settings: { $ref: "#/components/schemas/ScannerInput" }
+        version: { type: string, description: Empty until it first connects }
+        connected: { type: boolean, description: Whether it has been heard from in the last few minutes }
+        lastSeenAt: { type: string, format: date-time, nullable: true }
+        size: { type: integer, format: int64, description: Connections that one scan tries. Divide by perSecond for how long that takes }
+        scan:
+          type: object
+          nullable: true
+          description: The scan under way
+          required: [position, startedAt]
+          properties:
+            position: { type: integer, format: int64, description: How many of those connections are done }
+            startedAt: { type: string, format: date-time }
+        lastScanAt: { type: string, format: date-time, nullable: true, description: When the last complete scan ended }
+        nextScanAt: { type: string, format: date-time, nullable: true, description: Null if it is turned off or a scan is under way }
+        serverCount: { type: integer, description: Addresses and ports where the last scans found a certificate }
+    NewScanner:
+      type: object
+      required: [scanner, token]
+      properties:
+        scanner: { $ref: "#/components/schemas/Scanner" }
+        token: { type: string, description: Shown only once }
+    ScannedServer:
+      type: object
+      required: [id, address, port, dnsName, scanner, firstSeen, lastSeen, current, certificates, leftOut]
+      properties:
+        id: { type: string, format: uuid }
+        address: { type: string }
+        port: { type: integer }
+        dnsName: { type: string, description: What the DNS of that network calls the address. Can be empty }
+        scanner: { type: string, description: Name of the scanner }
+        firstSeen: { type: string, format: date-time }
+        lastSeen: { type: string, format: date-time }
+        current: { type: boolean, description: False once three complete scans in a row did not find it }
+        certificates: { type: array, items: { $ref: "#/components/schemas/LocationCertificate" } }
+        leftOut: { type: array, items: { $ref: "#/components/schemas/LeftOutCertificate" }, description: Certificates that were not added to the inventory }
+    LeftOutCertificate:
+      type: object
+      required: [name, issuer, notAfter, sha256]
+      properties:
+        name: { type: string }
+        issuer: { type: string }
+        notAfter: { type: string, format: date-time }
+        sha256: { type: string }
+    ScannedServerPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/ScannedServer" } }
+        total: { type: integer }
+    ScanWork:
+      type: object
+      required: [scan]
+      properties:
+        scan:
+          type: object
+          nullable: true
+          description: Null if there is nothing to do yet
+          required: [id, ranges, excluded, ports, perSecond, position, size]
+          properties:
+            id: { type: string, format: uuid }
+            ranges: { type: array, items: { type: string } }
+            excluded: { type: array, items: { type: string } }
+            ports: { type: string }
+            perSecond: { type: integer }
+            position: { type: integer, format: int64, description: Where to start }
+            size: { type: integer, format: int64, description: "If the scanner counts another number, its version does not fit" }
+    ScanResults:
+      type: object
+      required: [scanId, position, servers]
+      properties:
+        scanId: { type: string, format: uuid }
+        position: { type: integer, format: int64, minimum: 0, description: Everything before this has been tried and reported }
+        servers:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            required: [address, port, dnsName, certificates]
+            properties:
+              address: { type: string, maxLength: 50 }
+              port: { type: integer, minimum: 1, maximum: 65535 }
+              dnsName: { type: string, maxLength: 255 }
+              certificates:
+                type: array
+                minItems: 1
+                maxItems: 10
+                items: { type: string, maxLength: 100000, description: PEM }
     AuditEvent:
       type: object
       required: [id, at, actor, action, target, detail]

@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
 import { Link, NavLink, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
+import { useScanners } from "./scanners";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, formatDate, fromNow, Pager } from "./ui";
 
@@ -99,6 +100,7 @@ function Tabs() {
         Hostnames we check
       </NavLink>
       <NavLink to="/locations/platforms">Reported by platforms</NavLink>
+      <NavLink to="/locations/scanned">Found by scanners</NavLink>
     </nav>
   );
 }
@@ -197,6 +199,107 @@ export function Platforms() {
                   ) : (
                     <Serving items={d.certificates} />
                   )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {list.data && <Pager offset={offset} limit={limit} total={list.data.total} onChange={setOffset} />}
+    </main>
+  );
+}
+
+export function Scanned() {
+  const [params] = useSearchParams();
+  const [q, setQ] = useState("");
+  const [scannerId, setScannerId] = useState(params.get("scanner") ?? "");
+  const [offset, setOffset] = useState(0);
+  const scanners = useScanners();
+  const query = { q: q || undefined, scannerId: scannerId || undefined, limit, offset };
+  const list = useQuery({
+    queryKey: ["scanned-servers", query],
+    queryFn: () => call(api.GET("/scanned-servers", { params: { query } })),
+    placeholderData: keepPreviousData,
+    refetchInterval: 30_000,
+  });
+  return (
+    <main>
+      <div className="title">
+        <h1>Locations</h1>
+      </div>
+      <Tabs />
+      <div className="filters">
+        <input
+          type="search"
+          aria-label="Search servers"
+          placeholder="Search address, name or certificate"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOffset(0);
+          }}
+        />
+        <select
+          aria-label="Scanner"
+          value={scannerId}
+          onChange={(e) => {
+            setScannerId(e.target.value);
+            setOffset(0);
+          }}
+        >
+          <option value="">Any scanner</option>
+          {scanners.data?.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.settings.name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNote error={list.error} />
+      {list.data?.items.length === 0 && (
+        <p className="empty">
+          {q || scannerId ? (
+            "Nothing matches."
+          ) : (
+            <>
+              Nothing found yet. <Link to="/scanners">Add a scanner</Link> to see which servers inside a network serve your
+              certificates.
+            </>
+          )}
+        </p>
+      )}
+      {!!list.data?.items.length && (
+        <table>
+          <thead>
+            <tr>
+              <th>Server</th>
+              <th>Last seen</th>
+              <th>Serving</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.map((s) => (
+              <tr key={s.id}>
+                <td data-label="Server">
+                  <span>
+                    <strong>{s.address.includes(":") ? `[${s.address}]` : s.address}</strong>:{s.port}
+                  </span>
+                  {s.dnsName && <small>{s.dnsName}</small>}
+                </td>
+                <td data-label="Last seen">
+                  {s.current ? fromNow(s.lastSeen) : <span className="status replaced">Gone, last seen {fromNow(s.lastSeen)}</span>}
+                  <small>Scanner: {s.scanner}</small>
+                </td>
+                <td data-label="Serving">
+                  {s.certificates.length > 0 && <Serving items={s.certificates} />}
+                  {s.leftOut.map((c) => (
+                    <div key={c.sha256}>
+                      {c.name} <span className="muted">{new Date(c.notAfter) < new Date() ? "ended" : "ends"} {fromNow(c.notAfter)}</span>
+                      <small>Not in the inventory. Issuer: {c.issuer || "not known"}</small>
+                    </div>
+                  ))}
+                  {!s.current && s.leftOut.length === 0 && <span className="muted">Nothing now</span>}
                 </td>
               </tr>
             ))}

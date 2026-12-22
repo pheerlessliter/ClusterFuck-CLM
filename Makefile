@@ -11,6 +11,7 @@ web:
 
 build:
 	go build -o bin/clm ./cmd/clm
+	go build -o bin/scanner ./cmd/scanner
 
 test: ## Needs TEST_DATABASE_URL, a PostgreSQL server where databases can be created
 	go vet ./... && go test -race ./...

@@ -121,6 +121,12 @@ func (w *Worker) cleanUp(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Addresses in a network change hands, so what a scanner once found is not kept for ever.
+	_, err = w.Store.Exec(ctx, `DELETE FROM locations WHERE scanner_id IS NOT NULL AND last_checked_at < now() - interval '90 days'
+		AND NOT EXISTS (SELECT 1 FROM sightings WHERE location_id = locations.id AND current)`)
+	if err != nil {
+		return err
+	}
 	_, err = w.Store.Exec(ctx, `DELETE FROM sessions WHERE expires_at < now()`)
 	return err
 }

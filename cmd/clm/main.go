@@ -131,7 +131,7 @@ func run() error {
 		return err
 	}
 	apiHandler, err := (&api.Server{
-		SSO:   sso,
+		SSO: sso, ScanLocal: scanner.AllowLocal,
 		Store: st, Version: version, Kinds: kinds, Secrets: box,
 		SecureCookies: strings.HasPrefix(os.Getenv("CLM_PUBLIC_URL"), "https://"),
 	}).Handler()
