@@ -153,6 +153,163 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/certificates/issuers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who issued the certificates that still count
+         * @description Leaves out expired and replaced certificates.
+         */
+        get: operations["listIssuers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a replacement would do
+         * @description Changes nothing.
+         */
+        post: operations["previewReplacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List replacements, newest first */
+        get: operations["listReplacements"];
+        put?: never;
+        /**
+         * Replace all certificates of a CA before they end
+         * @description Starts at once if your teams own all of them. Otherwise an operator has to
+         *     approve it, and an admin can approve their own in an emergency with a reason.
+         *     It begins with a few certificates, speeds up as they work, and pauses by
+         *     itself when most fail.
+         */
+        post: operations["startReplacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How a replacement is going */
+        get: operations["getReplacement"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements/{id}/certificates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** How it is going for each certificate */
+        get: operations["listReplacementCertificates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Approve or turn down a replacement */
+        post: operations["decideReplacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements/{id}/control": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause, resume, stop or retry a replacement
+         * @description For operators and whoever started it. Renewals that have begun go on after a
+         *     pause or stop. `retry` also tries the failed ones again, even after the end.
+         */
+        post: operations["controlReplacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/replacements/{id}/go-ahead": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Say yes to the same question for many certificates
+         * @description Answers every renewal that asks exactly this question. Operators answer for
+         *     all, and members for the certificates of their teams.
+         */
+        post: operations["goAheadReplacement"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/certificates/import": {
         parameters: {
             query?: never;
@@ -825,6 +982,124 @@ export interface components {
             deployments: number;
             deploymentProblems: number;
         };
+        Issuer: {
+            name: string;
+            count: number;
+        };
+        ReplacementScope: {
+            /** @description As in `issuer` of the certificates */
+            issuers: string[];
+            /**
+             * Format: date-time
+             * @description Leave newer ones alone
+             */
+            issuedBefore?: string;
+            /** @description Only certificates that are seen at a location */
+            inUseOnly?: boolean;
+            /**
+             * Format: uuid
+             * @description The CA for the new certificates. Leave it out to renew each one with the CA that it came from
+             */
+            integrationId?: string;
+            /** @description Needed with `integrationId` */
+            profileId?: string;
+            /** @description Values for the fields of the profile */
+            fields?: {
+                [key: string]: string;
+            };
+        };
+        ReplacementPreview: {
+            /** @description How many would be replaced */
+            total: number;
+            /** @description How many of those get installed from here */
+            installed: number;
+            /** @description How many of those someone has to install */
+            manual: number;
+            skipped: components["schemas"]["SkippedCount"][];
+            /** @description The owners */
+            teams: string[];
+            /** @description Whether it would wait for someone else */
+            needsApproval: boolean;
+        };
+        SkippedCount: {
+            reason: string;
+            count: number;
+        };
+        /**
+         * @description `still_served` means that the new certificate is there, but the old one was
+         *     still seen in use at the last look. `not_seen` means that the new certificate
+         *     is there, but neither one was ever seen in use, so someone has to check that it
+         *     is installed.
+         * @enum {string}
+         */
+        ReplacementState: "pending" | "working" | "needs_go_ahead" | "failed" | "still_served" | "not_seen" | "done" | "skipped";
+        Replacement: {
+            /** Format: uuid */
+            id: string;
+            issuers: string[];
+            note: string;
+            /**
+             * @description The CA for the new certificates. Null if each is renewed by its own
+             * @example DigiCert: Web server
+             */
+            target: string | null;
+            /** @enum {string} */
+            status: "needs_approval" | "running" | "paused" | "finished" | "stopped" | "rejected";
+            /** @description Why it is paused */
+            detail: string;
+            requester: string;
+            decidedBy: string | null;
+            decisionNote: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+            counts: {
+                pending: number;
+                working: number;
+                needsGoAhead: number;
+                failed: number;
+                stillServed: number;
+                notSeen: number;
+                done: number;
+                skipped: number;
+            };
+            /** @description What waits for a go-ahead that you may give */
+            questions: {
+                question: string;
+                count: number;
+            }[];
+            /** @description Whether you may approve it now */
+            canApprove: boolean;
+            /** @description True if approving it would skip the second person, so it needs a reason */
+            needsReason: boolean;
+            /** @description Whether you may pause or stop it */
+            canControl: boolean;
+        };
+        ReplacementPage: {
+            items: components["schemas"]["Replacement"][];
+            total: number;
+        };
+        ReplacementCertificate: {
+            /** Format: uuid */
+            certificateId: string;
+            name: string;
+            /** Format: date-time */
+            notAfter: string;
+            owner: string | null;
+            state: components["schemas"]["ReplacementState"];
+            /** @description What it waits for, or why it failed or was skipped */
+            detail: string;
+            /**
+             * Format: uuid
+             * @description The new certificate
+             */
+            newId: string | null;
+        };
+        ReplacementCertificatePage: {
+            items: components["schemas"]["ReplacementCertificate"][];
+            total: number;
+        };
         /**
          * @default ECDSA P-256
          * @enum {string}
@@ -863,6 +1138,11 @@ export interface components {
             decisionNote: string;
             /** @description Name of the integration with the CA. Null if it was removed */
             integration: string | null;
+            /**
+             * Format: uuid
+             * @description The replacement of many certificates that this belongs to
+             */
+            replacementId: string | null;
             /**
              * @description Where the new certificate gets installed. Null if you have to do that yourself
              * @example Akamai: www.example.com
@@ -1419,6 +1699,248 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listIssuers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Issuer"][];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewReplacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplacementScope"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacementPreview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listReplacements: {
+        parameters: {
+            query?: {
+                /** @description Only those that wait for approval, run or are paused, or that ended with failures in the last week */
+                open?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacementPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startReplacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplacementScope"] & {
+                    /** @description Why */
+                    note: string;
+                    /** @description How many the preview would replace. If that has changed, nothing starts */
+                    expected: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replacement"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getReplacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replacement"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listReplacementCertificates: {
+        parameters: {
+            query?: {
+                state?: components["schemas"]["ReplacementState"];
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacementCertificatePage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    decideReplacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    approve: boolean;
+                    reason?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replacement"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    controlReplacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "pause" | "resume" | "stop" | "retry";
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replacement"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    goAheadReplacement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description As in `questions` */
+                    question: string;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Replacement"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     importCertificates: {
         parameters: {
             query?: never;
@@ -1579,6 +2101,8 @@ export interface operations {
             query?: {
                 /** @description Only requests that are not finished, and failed ones that nothing followed. Failed first requests drop out after a week. */
                 open?: boolean;
+                /** @description Leave out those that belong to a replacement */
+                single?: boolean;
                 limit?: components["parameters"]["Limit"];
                 offset?: components["parameters"]["Offset"];
             };

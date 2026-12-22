@@ -12,7 +12,7 @@ const keyTypes: KeyType[] = ["ECDSA P-256", "ECDSA P-384", "RSA 2048", "RSA 3072
 const moving = (r?: Request | null) => !!r && ["queued", "preparing", "sending", "waiting", "installing"].includes(r.status);
 
 const refresh = () =>
-  Promise.all(["requests", "certificates"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
+  Promise.all(["requests", "certificates", "replacements"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })));
 
 export function useIssuers() {
   const list = useQuery({ queryKey: ["integrations"], queryFn: () => call(api.GET("/integrations")) });
@@ -23,7 +23,7 @@ export function useIssuers() {
 export function OpenRequests() {
   const list = useQuery({
     queryKey: ["requests"],
-    queryFn: () => call(api.GET("/certificate-requests", { params: { query: { open: true, limit: 100 } } })),
+    queryFn: () => call(api.GET("/certificate-requests", { params: { query: { open: true, single: true, limit: 100 } } })),
     refetchInterval: (q) => (q.state.data?.items.some(moving) ? 2000 : 30_000),
   });
   // What was just issued belongs in the inventory.
@@ -160,6 +160,39 @@ function DecisionDialog({ request: r, approve, onClose }: { request: Request; ap
   );
 }
 
+/** What the CA asks for besides the names. */
+export function ProfileFields(props: {
+  profile: Schemas["Profile"];
+  values: Record<string, string>;
+  onChange: (values: Record<string, string>) => void;
+}) {
+  const { profile, values, onChange } = props;
+  return profile.fields.map((f) => {
+    const set = (v: string) => onChange({ ...values, [f.name]: v });
+    return (
+      <label key={f.name}>
+        {f.label}
+        {!f.required && " (optional)"}
+        {f.options.length > 0 ? (
+          <select required={f.required} value={values[f.name] ?? ""} onChange={(e) => set(e.target.value)}>
+            <option value="">Choose one</option>
+            {f.options.map((o) => (
+              <option key={o}>{o}</option>
+            ))}
+          </select>
+        ) : (
+          <input
+            required={f.required}
+            maxLength={1000}
+            value={values[f.name] ?? ""}
+            onChange={(e) => set(e.target.value)}
+          />
+        )}
+      </label>
+    );
+  });
+}
+
 export function RequestDialog({ onClose }: { onClose: () => void }) {
   const me = useMe();
   const issuers = useIssuers();
@@ -262,30 +295,7 @@ export function RequestDialog({ onClose }: { onClose: () => void }) {
             <small>One on each line, the main one first</small>
           </label>
         )}
-        {profile?.fields.map((f) => {
-          const set = (v: string) => setFields({ ...fields, [f.name]: v });
-          return (
-            <label key={f.name}>
-              {f.label}
-              {!f.required && " (optional)"}
-              {f.options.length > 0 ? (
-                <select required={f.required} value={fields[f.name] ?? ""} onChange={(e) => set(e.target.value)}>
-                  <option value="">Choose one</option>
-                  {f.options.map((o) => (
-                    <option key={o}>{o}</option>
-                  ))}
-                </select>
-              ) : (
-                <input
-                  required={f.required}
-                  maxLength={1000}
-                  value={fields[f.name] ?? ""}
-                  onChange={(e) => set(e.target.value)}
-                />
-              )}
-            </label>
-          );
-        })}
+        {profile && <ProfileFields profile={profile} values={fields} onChange={setFields} />}
         <label>
           Owner
           <select required value={owner} onChange={(e) => setOwner(e.target.value)}>

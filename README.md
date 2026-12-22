@@ -160,6 +160,29 @@ certificate.
 If something fails or you stop it, renewing again carries on from there. It does
 not get a second certificate from the CA if the first one can still be used.
 
+### Replacing many at once
+
+For when a CA is about to revoke its certificates, or you are leaving it. Choose
+**Replace many** on the Certificates page, then the issuers, and whether the new
+certificates come from the same CA or from another connected one. The preview shows
+how many that is, how many get installed from here, and what is left out and why.
+
+- If your teams own everything in it, it starts right away. Otherwise one operator
+  approves the whole batch. The usual rule holds: not the one who asked.
+- It starts with three certificates and speeds up to twenty at once as they work.
+  Those that end first go first.
+- It pauses by itself if at least five fail and most do. Then resume it, or retry the
+  failed ones.
+- Whoever started it and operators can pause or stop it. Stopping leaves the
+  certificates that have not started as they are.
+- Certificates that go live on a platform still need their go-ahead. One click
+  answers for all that ask the same and that you may answer for.
+- A certificate counts as done when its replacement is there and nothing serves the
+  old one. The ones you install yourself show as still served until then. If neither
+  was ever seen in use, it says so instead of done, because someone has to check.
+
+After a move, the new CA also does the later renewals. Alerts show a batch as one.
+
 ## Alerts
 
 An admin adds Slack or any other webhook on the Integrations page. Every five

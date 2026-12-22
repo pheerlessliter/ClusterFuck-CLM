@@ -209,6 +209,72 @@ func (e RenewalState) Valid() bool {
 	}
 }
 
+// Defines values for ReplacementStatus.
+const (
+	ReplacementStatusFinished      ReplacementStatus = "finished"
+	ReplacementStatusNeedsApproval ReplacementStatus = "needs_approval"
+	ReplacementStatusPaused        ReplacementStatus = "paused"
+	ReplacementStatusRejected      ReplacementStatus = "rejected"
+	ReplacementStatusRunning       ReplacementStatus = "running"
+	ReplacementStatusStopped       ReplacementStatus = "stopped"
+)
+
+// Valid indicates whether the value is a known member of the ReplacementStatus enum.
+func (e ReplacementStatus) Valid() bool {
+	switch e {
+	case ReplacementStatusFinished:
+		return true
+	case ReplacementStatusNeedsApproval:
+		return true
+	case ReplacementStatusPaused:
+		return true
+	case ReplacementStatusRejected:
+		return true
+	case ReplacementStatusRunning:
+		return true
+	case ReplacementStatusStopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ReplacementState.
+const (
+	ReplacementStateDone         ReplacementState = "done"
+	ReplacementStateFailed       ReplacementState = "failed"
+	ReplacementStateNeedsGoAhead ReplacementState = "needs_go_ahead"
+	ReplacementStateNotSeen      ReplacementState = "not_seen"
+	ReplacementStatePending      ReplacementState = "pending"
+	ReplacementStateSkipped      ReplacementState = "skipped"
+	ReplacementStateStillServed  ReplacementState = "still_served"
+	ReplacementStateWorking      ReplacementState = "working"
+)
+
+// Valid indicates whether the value is a known member of the ReplacementState enum.
+func (e ReplacementState) Valid() bool {
+	switch e {
+	case ReplacementStateDone:
+		return true
+	case ReplacementStateFailed:
+		return true
+	case ReplacementStateNeedsGoAhead:
+		return true
+	case ReplacementStateNotSeen:
+		return true
+	case ReplacementStatePending:
+		return true
+	case ReplacementStateSkipped:
+		return true
+	case ReplacementStateStillServed:
+		return true
+	case ReplacementStateWorking:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for Role.
 const (
 	Admin    Role = "admin"
@@ -323,6 +389,30 @@ func (e ListDomainsParamsStatus) Valid() bool {
 	case ListDomainsParamsStatusPending:
 		return true
 	case ListDomainsParamsStatusValid:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ControlReplacementJSONBodyAction.
+const (
+	Pause  ControlReplacementJSONBodyAction = "pause"
+	Resume ControlReplacementJSONBodyAction = "resume"
+	Retry  ControlReplacementJSONBodyAction = "retry"
+	Stop   ControlReplacementJSONBodyAction = "stop"
+)
+
+// Valid indicates whether the value is a known member of the ControlReplacementJSONBodyAction enum.
+func (e ControlReplacementJSONBodyAction) Valid() bool {
+	switch e {
+	case Pause:
+		return true
+	case Resume:
+		return true
+	case Retry:
+		return true
+	case Stop:
 		return true
 	default:
 		return false
@@ -486,6 +576,9 @@ type CertificateRequest struct {
 
 	// Renewal False for the first certificate with these names
 	Renewal bool `json:"renewal"`
+
+	// ReplacementId The replacement of many certificates that this belongs to
+	ReplacementId *openapi_types.UUID `json:"replacementId"`
 
 	// Replaces The certificate that it renews
 	Replaces  *openapi_types.UUID `json:"replaces"`
@@ -659,6 +752,12 @@ type IntegrationKind struct {
 // IntegrationSettings defines model for IntegrationSettings.
 type IntegrationSettings map[string]string
 
+// Issuer defines model for Issuer.
+type Issuer struct {
+	Count int    `json:"count"`
+	Name  string `json:"name"`
+}
+
 // Job defines model for Job.
 type Job struct {
 	CreatedAt  time.Time          `json:"createdAt"`
@@ -784,6 +883,132 @@ type Renewal struct {
 // RenewalState defines model for Renewal.State.
 type RenewalState string
 
+// Replacement defines model for Replacement.
+type Replacement struct {
+	// CanApprove Whether you may approve it now
+	CanApprove bool `json:"canApprove"`
+
+	// CanControl Whether you may pause or stop it
+	CanControl bool `json:"canControl"`
+	Counts     struct {
+		Done         int `json:"done"`
+		Failed       int `json:"failed"`
+		NeedsGoAhead int `json:"needsGoAhead"`
+		NotSeen      int `json:"notSeen"`
+		Pending      int `json:"pending"`
+		Skipped      int `json:"skipped"`
+		StillServed  int `json:"stillServed"`
+		Working      int `json:"working"`
+	} `json:"counts"`
+	CreatedAt    time.Time `json:"createdAt"`
+	DecidedBy    *string   `json:"decidedBy"`
+	DecisionNote string    `json:"decisionNote"`
+
+	// Detail Why it is paused
+	Detail     string             `json:"detail"`
+	FinishedAt *time.Time         `json:"finishedAt"`
+	Id         openapi_types.UUID `json:"id"`
+	Issuers    []string           `json:"issuers"`
+
+	// NeedsReason True if approving it would skip the second person, so it needs a reason
+	NeedsReason bool   `json:"needsReason"`
+	Note        string `json:"note"`
+
+	// Questions What waits for a go-ahead that you may give
+	Questions []struct {
+		Count    int    `json:"count"`
+		Question string `json:"question"`
+	} `json:"questions"`
+	Requester string            `json:"requester"`
+	Status    ReplacementStatus `json:"status"`
+
+	// Target The CA for the new certificates. Null if each is renewed by its own
+	//
+	// Example: DigiCert: Web server
+	Target *string `json:"target"`
+}
+
+// ReplacementStatus defines model for Replacement.Status.
+type ReplacementStatus string
+
+// ReplacementCertificate defines model for ReplacementCertificate.
+type ReplacementCertificate struct {
+	CertificateId openapi_types.UUID `json:"certificateId"`
+
+	// Detail What it waits for, or why it failed or was skipped
+	Detail string `json:"detail"`
+	Name   string `json:"name"`
+
+	// NewId The new certificate
+	NewId    *openapi_types.UUID `json:"newId"`
+	NotAfter time.Time           `json:"notAfter"`
+	Owner    *string             `json:"owner"`
+
+	// State `still_served` means that the new certificate is there, but the old one was
+	// still seen in use at the last look. `not_seen` means that the new certificate
+	// is there, but neither one was ever seen in use, so someone has to check that it
+	// is installed.
+	State ReplacementState `json:"state"`
+}
+
+// ReplacementCertificatePage defines model for ReplacementCertificatePage.
+type ReplacementCertificatePage struct {
+	Items []ReplacementCertificate `json:"items"`
+	Total int                      `json:"total"`
+}
+
+// ReplacementPage defines model for ReplacementPage.
+type ReplacementPage struct {
+	Items []Replacement `json:"items"`
+	Total int           `json:"total"`
+}
+
+// ReplacementPreview defines model for ReplacementPreview.
+type ReplacementPreview struct {
+	// Installed How many of those get installed from here
+	Installed int `json:"installed"`
+
+	// Manual How many of those someone has to install
+	Manual int `json:"manual"`
+
+	// NeedsApproval Whether it would wait for someone else
+	NeedsApproval bool           `json:"needsApproval"`
+	Skipped       []SkippedCount `json:"skipped"`
+
+	// Teams The owners
+	Teams []string `json:"teams"`
+
+	// Total How many would be replaced
+	Total int `json:"total"`
+}
+
+// ReplacementScope defines model for ReplacementScope.
+type ReplacementScope struct {
+	// Fields Values for the fields of the profile
+	Fields *map[string]string `json:"fields,omitempty"`
+
+	// InUseOnly Only certificates that are seen at a location
+	InUseOnly *bool `json:"inUseOnly,omitempty"`
+
+	// IntegrationId The CA for the new certificates. Leave it out to renew each one with the CA that it came from
+	IntegrationId *openapi_types.UUID `json:"integrationId,omitempty"`
+
+	// IssuedBefore Leave newer ones alone
+	IssuedBefore *time.Time `json:"issuedBefore,omitempty"`
+
+	// Issuers As in `issuer` of the certificates
+	Issuers []string `json:"issuers"`
+
+	// ProfileId Needed with `integrationId`
+	ProfileId *string `json:"profileId,omitempty"`
+}
+
+// ReplacementState `still_served` means that the new certificate is there, but the old one was
+// still seen in use at the last look. `not_seen` means that the new certificate
+// is there, but neither one was ever seen in use, so someone has to check that it
+// is installed.
+type ReplacementState string
+
 // Role defines model for Role.
 type Role string
 
@@ -828,6 +1053,12 @@ type Sighting struct {
 
 // SightingSource defines model for Sighting.Source.
 type SightingSource string
+
+// SkippedCount defines model for SkippedCount.
+type SkippedCount struct {
+	Count  int    `json:"count"`
+	Reason string `json:"reason"`
+}
 
 // Team defines model for Team.
 type Team struct {
@@ -896,7 +1127,10 @@ type ListAuditEventsParams struct {
 // ListCertificateRequestsParams defines parameters for ListCertificateRequests.
 type ListCertificateRequestsParams struct {
 	// Open Only requests that are not finished, and failed ones that nothing followed. Failed first requests drop out after a week.
-	Open   *bool   `form:"open,omitempty" json:"open,omitempty"`
+	Open *bool `form:"open,omitempty" json:"open,omitempty"`
+
+	// Single Leave out those that belong to a replacement
+	Single *bool   `form:"single,omitempty" json:"single,omitempty"`
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 }
@@ -1039,6 +1273,68 @@ type ChangePasswordJSONBody struct {
 	NewPassword     NewPassword `json:"newPassword"`
 }
 
+// ListReplacementsParams defines parameters for ListReplacements.
+type ListReplacementsParams struct {
+	// Open Only those that wait for approval, run or are paused, or that ended with failures in the last week
+	Open   *bool   `form:"open,omitempty" json:"open,omitempty"`
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// StartReplacementJSONBody defines body for StartReplacement for application/json ContentType.
+type StartReplacementJSONBody struct {
+	// Expected How many the preview would replace. If that has changed, nothing starts
+	Expected int `json:"expected"`
+
+	// Fields Values for the fields of the profile
+	Fields *map[string]string `json:"fields,omitempty"`
+
+	// InUseOnly Only certificates that are seen at a location
+	InUseOnly *bool `json:"inUseOnly,omitempty"`
+
+	// IntegrationId The CA for the new certificates. Leave it out to renew each one with the CA that it came from
+	IntegrationId *openapi_types.UUID `json:"integrationId,omitempty"`
+
+	// IssuedBefore Leave newer ones alone
+	IssuedBefore *time.Time `json:"issuedBefore,omitempty"`
+
+	// Issuers As in `issuer` of the certificates
+	Issuers []string `json:"issuers"`
+
+	// Note Why
+	Note string `json:"note"`
+
+	// ProfileId Needed with `integrationId`
+	ProfileId *string `json:"profileId,omitempty"`
+}
+
+// ListReplacementCertificatesParams defines parameters for ListReplacementCertificates.
+type ListReplacementCertificatesParams struct {
+	State  *ReplacementState `form:"state,omitempty" json:"state,omitempty"`
+	Limit  *Limit            `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset           `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ControlReplacementJSONBody defines body for ControlReplacement for application/json ContentType.
+type ControlReplacementJSONBody struct {
+	Action ControlReplacementJSONBodyAction `json:"action"`
+}
+
+// ControlReplacementJSONBodyAction defines model for ControlReplacementJSONBody.Action.
+type ControlReplacementJSONBodyAction string
+
+// DecideReplacementJSONBody defines body for DecideReplacement for application/json ContentType.
+type DecideReplacementJSONBody struct {
+	Approve bool    `json:"approve"`
+	Reason  *string `json:"reason,omitempty"`
+}
+
+// GoAheadReplacementJSONBody defines body for GoAheadReplacement for application/json ContentType.
+type GoAheadReplacementJSONBody struct {
+	// Question As in `questions`
+	Question string `json:"question"`
+}
+
 // SignInJSONBody defines body for SignIn for application/json ContentType.
 type SignInJSONBody struct {
 	Password string `json:"password"`
@@ -1098,6 +1394,21 @@ type AddLocationsJSONRequestBody AddLocationsJSONBody
 // ChangePasswordJSONRequestBody defines body for ChangePassword for application/json ContentType.
 type ChangePasswordJSONRequestBody ChangePasswordJSONBody
 
+// StartReplacementJSONRequestBody defines body for StartReplacement for application/json ContentType.
+type StartReplacementJSONRequestBody StartReplacementJSONBody
+
+// PreviewReplacementJSONRequestBody defines body for PreviewReplacement for application/json ContentType.
+type PreviewReplacementJSONRequestBody = ReplacementScope
+
+// ControlReplacementJSONRequestBody defines body for ControlReplacement for application/json ContentType.
+type ControlReplacementJSONRequestBody ControlReplacementJSONBody
+
+// DecideReplacementJSONRequestBody defines body for DecideReplacement for application/json ContentType.
+type DecideReplacementJSONRequestBody DecideReplacementJSONBody
+
+// GoAheadReplacementJSONRequestBody defines body for GoAheadReplacement for application/json ContentType.
+type GoAheadReplacementJSONRequestBody GoAheadReplacementJSONBody
+
 // SetRoleGroupsJSONRequestBody defines body for SetRoleGroups for application/json ContentType.
 type SetRoleGroupsJSONRequestBody = RoleGroupsInput
 
@@ -1142,6 +1453,9 @@ type ServerInterface interface {
 	// ImportCertificates Import certificates created elsewhere
 	// (POST /certificates/import)
 	ImportCertificates(w http.ResponseWriter, r *http.Request)
+	// ListIssuers Who issued the certificates that still count
+	// (GET /certificates/issuers)
+	ListIssuers(w http.ResponseWriter, r *http.Request)
 	// GetCertificateSummary Inventory counts
 	// (GET /certificates/summary)
 	GetCertificateSummary(w http.ResponseWriter, r *http.Request)
@@ -1211,6 +1525,30 @@ type ServerInterface interface {
 	// GetMeta Application version
 	// (GET /meta)
 	GetMeta(w http.ResponseWriter, r *http.Request)
+	// ListReplacements List replacements, newest first
+	// (GET /replacements)
+	ListReplacements(w http.ResponseWriter, r *http.Request, params ListReplacementsParams)
+	// StartReplacement Replace all certificates of a CA before they end
+	// (POST /replacements)
+	StartReplacement(w http.ResponseWriter, r *http.Request)
+	// PreviewReplacement What a replacement would do
+	// (POST /replacements/preview)
+	PreviewReplacement(w http.ResponseWriter, r *http.Request)
+	// GetReplacement How a replacement is going
+	// (GET /replacements/{id})
+	GetReplacement(w http.ResponseWriter, r *http.Request, id Id)
+	// ListReplacementCertificates How it is going for each certificate
+	// (GET /replacements/{id}/certificates)
+	ListReplacementCertificates(w http.ResponseWriter, r *http.Request, id Id, params ListReplacementCertificatesParams)
+	// ControlReplacement Pause, resume, stop or retry a replacement
+	// (POST /replacements/{id}/control)
+	ControlReplacement(w http.ResponseWriter, r *http.Request, id Id)
+	// DecideReplacement Approve or turn down a replacement
+	// (POST /replacements/{id}/decision)
+	DecideReplacement(w http.ResponseWriter, r *http.Request, id Id)
+	// GoAheadReplacement Say yes to the same question for many certificates
+	// (POST /replacements/{id}/go-ahead)
+	GoAheadReplacement(w http.ResponseWriter, r *http.Request, id Id)
 	// GetRoleGroups Which single sign-on groups give which role
 	// (GET /role-groups)
 	GetRoleGroups(w http.ResponseWriter, r *http.Request)
@@ -1328,6 +1666,19 @@ func (siw *ServerInterfaceWrapper) ListCertificateRequests(w http.ResponseWriter
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "open"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "open", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "single" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "single", r.URL.Query(), &params.Single, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "single"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "single", Err: err})
 		}
 		return
 	}
@@ -1591,6 +1942,20 @@ func (siw *ServerInterfaceWrapper) ImportCertificates(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ImportCertificates(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListIssuers operation middleware
+func (siw *ServerInterfaceWrapper) ListIssuers(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListIssuers(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2240,6 +2605,265 @@ func (siw *ServerInterfaceWrapper) GetMeta(w http.ResponseWriter, r *http.Reques
 	handler.ServeHTTP(w, r)
 }
 
+// ListReplacements operation middleware
+func (siw *ServerInterfaceWrapper) ListReplacements(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListReplacementsParams
+
+	// ------------- Optional query parameter "open" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "open", r.URL.Query(), &params.Open, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "open"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "open", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReplacements(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartReplacement operation middleware
+func (siw *ServerInterfaceWrapper) StartReplacement(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartReplacement(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PreviewReplacement operation middleware
+func (siw *ServerInterfaceWrapper) PreviewReplacement(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewReplacement(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetReplacement operation middleware
+func (siw *ServerInterfaceWrapper) GetReplacement(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetReplacement(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListReplacementCertificates operation middleware
+func (siw *ServerInterfaceWrapper) ListReplacementCertificates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListReplacementCertificatesParams
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListReplacementCertificates(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ControlReplacement operation middleware
+func (siw *ServerInterfaceWrapper) ControlReplacement(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ControlReplacement(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DecideReplacement operation middleware
+func (siw *ServerInterfaceWrapper) DecideReplacement(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DecideReplacement(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GoAheadReplacement operation middleware
+func (siw *ServerInterfaceWrapper) GoAheadReplacement(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id Id
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GoAheadReplacement(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetRoleGroups operation middleware
 func (siw *ServerInterfaceWrapper) GetRoleGroups(w http.ResponseWriter, r *http.Request) {
 
@@ -2614,6 +3238,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/tokens/{id}", wrapper.DeleteToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates", wrapper.ListCertificates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/summary", wrapper.GetCertificateSummary)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/issuers", wrapper.ListIssuers)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements/preview", wrapper.PreviewReplacement)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replacements", wrapper.ListReplacements)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements", wrapper.StartReplacement)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replacements/{id}", wrapper.GetReplacement)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replacements/{id}/certificates", wrapper.ListReplacementCertificates)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements/{id}/decision", wrapper.DecideReplacement)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements/{id}/control", wrapper.ControlReplacement)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements/{id}/go-ahead", wrapper.GoAheadReplacement)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/import", wrapper.ImportCertificates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/{id}", wrapper.GetCertificate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/certificates/{id}/renew", wrapper.RenewCertificate)
@@ -2918,6 +3551,44 @@ type ImportCertificatesdefaultJSONResponse struct {
 }
 
 func (response ImportCertificatesdefaultJSONResponse) VisitImportCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIssuersRequestObject struct {
+}
+
+type ListIssuersResponseObject interface {
+	VisitListIssuersResponse(w http.ResponseWriter) error
+}
+
+type ListIssuers200JSONResponse []Issuer
+
+func (response ListIssuers200JSONResponse) VisitListIssuersResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListIssuersdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListIssuersdefaultJSONResponse) VisitListIssuersResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3778,6 +4449,322 @@ func (response GetMeta200JSONResponse) VisitGetMetaResponse(w http.ResponseWrite
 	return err
 }
 
+type ListReplacementsRequestObject struct {
+	Params ListReplacementsParams
+}
+
+type ListReplacementsResponseObject interface {
+	VisitListReplacementsResponse(w http.ResponseWriter) error
+}
+
+type ListReplacements200JSONResponse ReplacementPage
+
+func (response ListReplacements200JSONResponse) VisitListReplacementsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReplacementsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListReplacementsdefaultJSONResponse) VisitListReplacementsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartReplacementRequestObject struct {
+	Body *StartReplacementJSONRequestBody
+}
+
+type StartReplacementResponseObject interface {
+	VisitStartReplacementResponse(w http.ResponseWriter) error
+}
+
+type StartReplacement201JSONResponse Replacement
+
+func (response StartReplacement201JSONResponse) VisitStartReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartReplacementdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartReplacementdefaultJSONResponse) VisitStartReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewReplacementRequestObject struct {
+	Body *PreviewReplacementJSONRequestBody
+}
+
+type PreviewReplacementResponseObject interface {
+	VisitPreviewReplacementResponse(w http.ResponseWriter) error
+}
+
+type PreviewReplacement200JSONResponse ReplacementPreview
+
+func (response PreviewReplacement200JSONResponse) VisitPreviewReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewReplacementdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PreviewReplacementdefaultJSONResponse) VisitPreviewReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetReplacementRequestObject struct {
+	Id Id `json:"id"`
+}
+
+type GetReplacementResponseObject interface {
+	VisitGetReplacementResponse(w http.ResponseWriter) error
+}
+
+type GetReplacement200JSONResponse Replacement
+
+func (response GetReplacement200JSONResponse) VisitGetReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetReplacementdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetReplacementdefaultJSONResponse) VisitGetReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReplacementCertificatesRequestObject struct {
+	Id     Id `json:"id"`
+	Params ListReplacementCertificatesParams
+}
+
+type ListReplacementCertificatesResponseObject interface {
+	VisitListReplacementCertificatesResponse(w http.ResponseWriter) error
+}
+
+type ListReplacementCertificates200JSONResponse ReplacementCertificatePage
+
+func (response ListReplacementCertificates200JSONResponse) VisitListReplacementCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListReplacementCertificatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListReplacementCertificatesdefaultJSONResponse) VisitListReplacementCertificatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ControlReplacementRequestObject struct {
+	Id   Id `json:"id"`
+	Body *ControlReplacementJSONRequestBody
+}
+
+type ControlReplacementResponseObject interface {
+	VisitControlReplacementResponse(w http.ResponseWriter) error
+}
+
+type ControlReplacement200JSONResponse Replacement
+
+func (response ControlReplacement200JSONResponse) VisitControlReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ControlReplacementdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ControlReplacementdefaultJSONResponse) VisitControlReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideReplacementRequestObject struct {
+	Id   Id `json:"id"`
+	Body *DecideReplacementJSONRequestBody
+}
+
+type DecideReplacementResponseObject interface {
+	VisitDecideReplacementResponse(w http.ResponseWriter) error
+}
+
+type DecideReplacement200JSONResponse Replacement
+
+func (response DecideReplacement200JSONResponse) VisitDecideReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DecideReplacementdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DecideReplacementdefaultJSONResponse) VisitDecideReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GoAheadReplacementRequestObject struct {
+	Id   Id `json:"id"`
+	Body *GoAheadReplacementJSONRequestBody
+}
+
+type GoAheadReplacementResponseObject interface {
+	VisitGoAheadReplacementResponse(w http.ResponseWriter) error
+}
+
+type GoAheadReplacement200JSONResponse Replacement
+
+func (response GoAheadReplacement200JSONResponse) VisitGoAheadReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GoAheadReplacementdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GoAheadReplacementdefaultJSONResponse) VisitGoAheadReplacementResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetRoleGroupsRequestObject struct {
 }
 
@@ -4356,6 +5343,9 @@ type StrictServerInterface interface {
 	// ImportCertificates Import certificates created elsewhere
 	// (POST /certificates/import)
 	ImportCertificates(ctx context.Context, request ImportCertificatesRequestObject) (ImportCertificatesResponseObject, error)
+	// ListIssuers Who issued the certificates that still count
+	// (GET /certificates/issuers)
+	ListIssuers(ctx context.Context, request ListIssuersRequestObject) (ListIssuersResponseObject, error)
 	// GetCertificateSummary Inventory counts
 	// (GET /certificates/summary)
 	GetCertificateSummary(ctx context.Context, request GetCertificateSummaryRequestObject) (GetCertificateSummaryResponseObject, error)
@@ -4425,6 +5415,30 @@ type StrictServerInterface interface {
 	// GetMeta Application version
 	// (GET /meta)
 	GetMeta(ctx context.Context, request GetMetaRequestObject) (GetMetaResponseObject, error)
+	// ListReplacements List replacements, newest first
+	// (GET /replacements)
+	ListReplacements(ctx context.Context, request ListReplacementsRequestObject) (ListReplacementsResponseObject, error)
+	// StartReplacement Replace all certificates of a CA before they end
+	// (POST /replacements)
+	StartReplacement(ctx context.Context, request StartReplacementRequestObject) (StartReplacementResponseObject, error)
+	// PreviewReplacement What a replacement would do
+	// (POST /replacements/preview)
+	PreviewReplacement(ctx context.Context, request PreviewReplacementRequestObject) (PreviewReplacementResponseObject, error)
+	// GetReplacement How a replacement is going
+	// (GET /replacements/{id})
+	GetReplacement(ctx context.Context, request GetReplacementRequestObject) (GetReplacementResponseObject, error)
+	// ListReplacementCertificates How it is going for each certificate
+	// (GET /replacements/{id}/certificates)
+	ListReplacementCertificates(ctx context.Context, request ListReplacementCertificatesRequestObject) (ListReplacementCertificatesResponseObject, error)
+	// ControlReplacement Pause, resume, stop or retry a replacement
+	// (POST /replacements/{id}/control)
+	ControlReplacement(ctx context.Context, request ControlReplacementRequestObject) (ControlReplacementResponseObject, error)
+	// DecideReplacement Approve or turn down a replacement
+	// (POST /replacements/{id}/decision)
+	DecideReplacement(ctx context.Context, request DecideReplacementRequestObject) (DecideReplacementResponseObject, error)
+	// GoAheadReplacement Say yes to the same question for many certificates
+	// (POST /replacements/{id}/go-ahead)
+	GoAheadReplacement(ctx context.Context, request GoAheadReplacementRequestObject) (GoAheadReplacementResponseObject, error)
 	// GetRoleGroups Which single sign-on groups give which role
 	// (GET /role-groups)
 	GetRoleGroups(ctx context.Context, request GetRoleGroupsRequestObject) (GetRoleGroupsResponseObject, error)
@@ -4705,6 +5719,30 @@ func (sh *strictHandler) ImportCertificates(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ImportCertificatesResponseObject); ok {
 		if err := validResponse.VisitImportCertificatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListIssuers operation middleware
+func (sh *strictHandler) ListIssuers(w http.ResponseWriter, r *http.Request) {
+	var request ListIssuersRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListIssuers(ctx, request.(ListIssuersRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListIssuers")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListIssuersResponseObject); ok {
+		if err := validResponse.VisitListIssuersResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5336,6 +6374,246 @@ func (sh *strictHandler) GetMeta(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetMetaResponseObject); ok {
 		if err := validResponse.VisitGetMetaResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListReplacements operation middleware
+func (sh *strictHandler) ListReplacements(w http.ResponseWriter, r *http.Request, params ListReplacementsParams) {
+	var request ListReplacementsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListReplacements(ctx, request.(ListReplacementsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListReplacements")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListReplacementsResponseObject); ok {
+		if err := validResponse.VisitListReplacementsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartReplacement operation middleware
+func (sh *strictHandler) StartReplacement(w http.ResponseWriter, r *http.Request) {
+	var request StartReplacementRequestObject
+
+	var body StartReplacementJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartReplacement(ctx, request.(StartReplacementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartReplacement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartReplacementResponseObject); ok {
+		if err := validResponse.VisitStartReplacementResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewReplacement operation middleware
+func (sh *strictHandler) PreviewReplacement(w http.ResponseWriter, r *http.Request) {
+	var request PreviewReplacementRequestObject
+
+	var body PreviewReplacementJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewReplacement(ctx, request.(PreviewReplacementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewReplacement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewReplacementResponseObject); ok {
+		if err := validResponse.VisitPreviewReplacementResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetReplacement operation middleware
+func (sh *strictHandler) GetReplacement(w http.ResponseWriter, r *http.Request, id Id) {
+	var request GetReplacementRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetReplacement(ctx, request.(GetReplacementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetReplacement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetReplacementResponseObject); ok {
+		if err := validResponse.VisitGetReplacementResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListReplacementCertificates operation middleware
+func (sh *strictHandler) ListReplacementCertificates(w http.ResponseWriter, r *http.Request, id Id, params ListReplacementCertificatesParams) {
+	var request ListReplacementCertificatesRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListReplacementCertificates(ctx, request.(ListReplacementCertificatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListReplacementCertificates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListReplacementCertificatesResponseObject); ok {
+		if err := validResponse.VisitListReplacementCertificatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ControlReplacement operation middleware
+func (sh *strictHandler) ControlReplacement(w http.ResponseWriter, r *http.Request, id Id) {
+	var request ControlReplacementRequestObject
+
+	request.Id = id
+
+	var body ControlReplacementJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ControlReplacement(ctx, request.(ControlReplacementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ControlReplacement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ControlReplacementResponseObject); ok {
+		if err := validResponse.VisitControlReplacementResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DecideReplacement operation middleware
+func (sh *strictHandler) DecideReplacement(w http.ResponseWriter, r *http.Request, id Id) {
+	var request DecideReplacementRequestObject
+
+	request.Id = id
+
+	var body DecideReplacementJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DecideReplacement(ctx, request.(DecideReplacementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DecideReplacement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DecideReplacementResponseObject); ok {
+		if err := validResponse.VisitDecideReplacementResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GoAheadReplacement operation middleware
+func (sh *strictHandler) GoAheadReplacement(w http.ResponseWriter, r *http.Request, id Id) {
+	var request GoAheadReplacementRequestObject
+
+	request.Id = id
+
+	var body GoAheadReplacementJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GoAheadReplacement(ctx, request.(GoAheadReplacementRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GoAheadReplacement")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GoAheadReplacementResponseObject); ok {
+		if err := validResponse.VisitGoAheadReplacementResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

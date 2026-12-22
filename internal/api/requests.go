@@ -38,11 +38,11 @@ func (i *identity) canGoLive(owner *uuid.UUID) bool {
 }
 
 const requestQuery = `
-	SELECT r.id, m.names, r.renewal, r.status, r.detail, r.requester, r.decided_by, r.decision_note, i.name, m.profile_name,
+	SELECT r.id, m.names, r.renewal, r.status, r.detail, r.requester, r.decided_by, r.decision_note, i.name, CASE WHEN r.moves THEN r.profile_name ELSE m.profile_name END,
 	       m.key_type, r.private_key IS NOT NULL OR r.csr IS NULL AND NOT r.installs, r.created_at, r.finished_at, r.replaces_id, r.certificate_id,
-	       m.owner_team_id, t.name, r.requested_by, p.name || ': ' || d.name
+	       m.owner_team_id, t.name, r.requested_by, p.name || ': ' || d.name, r.replacement_id
 	FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id
-		LEFT JOIN integrations i ON i.id = m.integration_id LEFT JOIN teams t ON t.id = m.owner_team_id
+		LEFT JOIN integrations i ON i.id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END LEFT JOIN teams t ON t.id = m.owner_team_id
 		LEFT JOIN deployments d ON d.id = r.deployment_id LEFT JOIN integrations p ON p.id = d.integration_id `
 
 func requestScanner(id *identity) pgx.RowToFunc[CertificateRequest] {
@@ -50,7 +50,7 @@ func requestScanner(id *identity) pgx.RowToFunc[CertificateRequest] {
 		var owner, requestedBy *uuid.UUID
 		var ownerName *string
 		if err := row.Scan(&r.Id, &r.Names, &r.Renewal, &r.Status, &r.Detail, &r.Requester, &r.DecidedBy, &r.DecisionNote, &r.Integration, &r.Profile,
-			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy, &r.InstallsOn); err != nil {
+			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy, &r.InstallsOn, &r.ReplacementId); err != nil {
 			return r, err
 		}
 		if owner != nil {
@@ -88,6 +88,9 @@ func (s *Server) ListCertificateRequests(ctx context.Context, r ListCertificateR
 	if r.Params.Open != nil && *r.Params.Open {
 		where = `WHERE r.finished_at IS NULL OR r.status = 'failed' AND (r.renewal OR r.finished_at > now() - interval '7 days')
 			AND NOT EXISTS (SELECT 1 FROM certificate_requests later WHERE later.managed_id = r.managed_id AND later.created_at > r.created_at)`
+	}
+	if r.Params.Single != nil && *r.Params.Single {
+		where = strings.Replace(where, "WHERE ", "WHERE r.replacement_id IS NULL AND (", 1) + ")"
 	}
 	var out CertificateRequestPage
 	if err := s.Store.QueryRow(ctx, `SELECT count(*) FROM certificate_requests r `+where).Scan(&out.Total); err != nil {

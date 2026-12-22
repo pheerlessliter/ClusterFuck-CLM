@@ -161,6 +161,7 @@ func (w *Worker) resume(ctx context.Context, j job, r request, change string) (r
 	var earlier uuid.UUID
 	err = w.Store.QueryRow(ctx, `SELECT o.id FROM certificate_requests o JOIN managed_certificates m ON m.id = o.managed_id AND m.certificate_id <> o.certificate_id
 		WHERE o.managed_id = $1 AND o.deployment_id = $2 AND o.change_id = $3 AND o.uploaded_at IS NOT NULL AND o.status IN ('failed', 'rejected') AND o.id <> $4
+			AND still_wanted($4, o.certificate_id)
 		ORDER BY o.created_at DESC LIMIT 1`, r.ManagedID, r.Deployment, change, r.ID).Scan(&earlier)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
@@ -207,7 +208,7 @@ func (w *Worker) prepared(ctx context.Context, j job, r request, change string, 
 			UPDATE certificate_requests r SET csr = $2, public_key = $3, change_id = $4, detail = '', step_at = now(), next_try_at = now(),
 				certificate_id = c.id, status = CASE WHEN c.id IS NULL THEN 'queued' ELSE 'installing' END,
 				chain = COALESCE((SELECT o.chain FROM certificate_requests o WHERE o.certificate_id = c.id AND o.chain <> '' LIMIT 1), '')
-			FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT id FROM certificates WHERE public_key = $3 AND revoked_at IS NULL
+			FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT id FROM certificates WHERE public_key = $3 AND revoked_at IS NULL AND still_wanted($1, id)
 				AND not_after > (SELECT o.not_after FROM certificates o JOIN certificate_requests q ON q.replaces_id = o.id WHERE q.id = $1)
 				ORDER BY not_after DESC LIMIT 1) c ON true
 			WHERE r.id = $1`, r.ID, csr.PEM, csr.PublicKey, change)
@@ -296,7 +297,10 @@ func (w *Worker) installed(ctx context.Context, j job, r request, s site, served
 			WHERE id = $1`, r.ID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE managed_certificates SET certificate_id = $1 WHERE id = $2`, r.Certificate, r.ManagedID); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE managed_certificates m SET certificate_id = $1, integration_id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END,
+			profile = CASE WHEN r.moves THEN r.profile ELSE m.profile END, profile_name = CASE WHEN r.moves THEN r.profile_name ELSE m.profile_name END,
+			fields = CASE WHEN r.moves THEN r.fields ELSE m.fields END
+			FROM certificate_requests r WHERE r.id = $2 AND m.id = r.managed_id`, r.Certificate, r.ID); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE deployments SET renewal_state = 'idle', renewal_detail = '', renewal_since = now() WHERE id = $1`, s.ID); err != nil {

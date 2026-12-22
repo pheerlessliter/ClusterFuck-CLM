@@ -326,9 +326,12 @@ func saveServing(ctx context.Context, tx pgx.Tx, id uuid.UUID, serving []string)
 			FROM sightings s, managed_certificates m
 			WHERE r.deployment_id = $1 AND r.status IN ('failed', 'rejected') AND s.deployment_id = $1 AND s.current
 				AND s.certificate_id = r.certificate_id AND m.id = r.managed_id AND m.certificate_id = r.replaces_id
-			RETURNING r.managed_id, r.certificate_id)
-		UPDATE managed_certificates m SET certificate_id = done.certificate_id FROM done WHERE m.id = done.managed_id
-			AND NOT EXISTS (SELECT 1 FROM managed_certificates o WHERE o.certificate_id = done.certificate_id)`, id)
+			RETURNING r.*)
+		UPDATE managed_certificates m SET certificate_id = r.certificate_id, integration_id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END,
+			profile = CASE WHEN r.moves THEN r.profile ELSE m.profile END, profile_name = CASE WHEN r.moves THEN r.profile_name ELSE m.profile_name END,
+			fields = CASE WHEN r.moves THEN r.fields ELSE m.fields END
+		FROM done r WHERE m.id = r.managed_id
+			AND NOT EXISTS (SELECT 1 FROM managed_certificates o WHERE o.certificate_id = r.certificate_id)`, id)
 	return err
 }
 

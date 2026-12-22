@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
+import { OpenReplacements, ReplaceDialog } from "./replacements";
 import { OpenRequests, Renewal, RequestDialog, useIssuers } from "./requests";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager } from "./ui";
@@ -21,6 +22,7 @@ export function Inventory() {
   const me = useMe();
   const [params, setParams] = useSearchParams();
   const [importing, setImporting] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const [requesting, setRequesting] = useState(false);
   const canRequest = useIssuers().length > 0;
   const [text, setText] = useState(params.get("q") ?? "");
@@ -85,6 +87,11 @@ export function Inventory() {
               Import certificates
             </button>
             {canRequest && (
+              <button type="button" onClick={() => setReplacing(true)}>
+                Replace many
+              </button>
+            )}
+            {canRequest && (
               <button type="button" className="primary" onClick={() => setRequesting(true)}>
                 Request certificate
               </button>
@@ -102,6 +109,7 @@ export function Inventory() {
         </p>
       )}
 
+      <OpenReplacements />
       <OpenRequests />
 
       <div className="views">
@@ -203,6 +211,7 @@ export function Inventory() {
       {list.data && (
         <Pager offset={offset} limit={limit} total={list.data.total} onChange={(o) => set({ offset: String(o) })} />
       )}
+      {replacing && <ReplaceDialog onClose={() => setReplacing(false)} />}
       {requesting && <RequestDialog onClose={() => setRequesting(false)} />}
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
     </main>
