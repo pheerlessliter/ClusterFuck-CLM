@@ -23,6 +23,37 @@ connect a CA, or import PEM files you already have. To choose the first password
 `CLM_ADMIN_PASSWORD=...` (12 characters or more) in a `.env` file before the
 first start.
 
+## Run it with Portainer
+
+Every change to `main` that passes the tests is published for amd64 and arm64 as
+`ghcr.io/pheerlessliter/clusterfuck-clm`. In Portainer, add a stack:
+
+1. Choose **Repository**, with this repository's address, the reference
+   `refs/heads/main` and the compose path `compose.portainer.yaml`.
+2. Turn on **GitOps updates** with **Polling**, every 5 minutes, and turn on both
+   **Re-pull image** and **Force redeployment**. The second is needed because the image
+   is ready some minutes after the commit. Containers restart only when an image
+   changed.
+3. Add the environment variable `CLM_DB_PASSWORD`, a long random password. It cannot be
+   changed here after the first start. The others are optional:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `CLM_ADMIN_PASSWORD` | generated | As under [Settings](#settings). If generated, it is in the log of the `clm` container |
+| `CLM_PORT` | `8080` | Port to open on the Docker host |
+| `CLM_PUBLIC_URL` | | As under [Settings](#settings). With an `https://` address, signing in works only over HTTPS |
+| `CLM_TAG` | `main` | `main`, `latest` for the newest release, or one build, such as `sha-1a2b3c4` |
+
+`CLM_CHECK_INTERVAL`, `CLM_SYNC_INTERVAL` and `CLM_DNS_SERVER` work too.
+
+Then open `http://<docker host>:8080`. That is plain HTTP, open to everyone who can
+reach the host, so put a reverse proxy with HTTPS in front before you enter real
+credentials. `/api/v1/meta` shows which build is running.
+
+The database is updated when a new image starts, and going back to an older image does
+not undo that. Before testing with data you want to keep, back up both volumes: `db`,
+and `data`, which holds the master key.
+
 ## How it thinks
 
 - **One certificate is one record**, identified by its SHA-256 fingerprint. A
