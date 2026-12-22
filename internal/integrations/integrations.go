@@ -18,6 +18,9 @@ type Field struct {
 	Secret   bool
 	Options  []string // if set, the only values allowed; the first is the default
 	Optional bool
+	// Make is for a secret that only this server needs to know, such as the key
+	// of an account with a CA. It is made once, and nobody is asked for it.
+	Make func() (string, error)
 }
 
 // Kind describes a system that can be connected.
@@ -90,6 +93,32 @@ type Zone struct {
 type ZoneLister interface {
 	// Zones may return an Incomplete along with what it could read.
 	Zones(ctx context.Context) ([]Zone, error)
+}
+
+// WritingSetting is the setting that lets validation records be written to the
+// zones of an integration. It is off until an admin sets it to WritingOn.
+const (
+	WritingSetting = "dns_writing"
+	WritingOff     = "off"
+	WritingOn      = "on"
+)
+
+var WritingField = Field{
+	Name: WritingSetting, Label: "Write validation records", Options: []string{WritingOff, WritingOn},
+	Help: "Proves to a CA that a domain is yours, with a TXT record that is removed afterwards. While this is off, nothing changes in the DNS.",
+}
+
+// RecordWriter changes TXT records in the zones that a ZoneLister lists. The
+// other values of a record always stay. Doing it again changes nothing.
+type RecordWriter interface {
+	AddTXT(ctx context.Context, z Zone, name, value string) error
+	RemoveTXT(ctx context.Context, z Zone, name, value string) error
+}
+
+// Checker is for a system that has nothing to list, so that wrong settings
+// still show before someone depends on it.
+type Checker interface {
+	Check(ctx context.Context) error
 }
 
 type DomainLister interface {
@@ -176,6 +205,19 @@ type Issuer interface {
 	Progress(ctx context.Context, externalID string) (Progress, error)
 }
 
+// Validator is an Issuer that first wants DNS records, as proof that the names
+// are yours. All of it can safely be repeated.
+type Validator interface {
+	Issuer
+	// Confirm tells the CA that the records which Progress returned are public.
+	Confirm(ctx context.Context, externalID string) error
+	// Complete asks for the certificate once Progress returns ProgressProven.
+	Complete(ctx context.Context, externalID, csr string) (Progress, error)
+}
+
+// Record is a TXT record.
+type Record struct{ Name, Value string }
+
 type Profile struct {
 	ID     string
 	Name   string
@@ -191,12 +233,14 @@ type ProfileField struct {
 
 type Order struct {
 	Reference string // shown in the CA, to find the request there
-	Profile   string
-	Names     []string // DNS names and IP addresses, the main one first
-	Fields    map[string]string
-	CSR       string // PEM
-	// Replaces is the CA's own id of the certificate to renew. The CA then
-	// uses that one's profile, and Profile and Fields are empty.
+	// Profile and Fields are what was chosen at first. They are empty for the
+	// renewal of a certificate that was made elsewhere.
+	Profile string
+	Names   []string // DNS names and IP addresses, the main one first
+	Fields  map[string]string
+	CSR     string // PEM
+	// Replaces is the CA's own id of the certificate to renew. A CA that knows
+	// how that one was made goes by it instead of Profile and Fields.
 	Replaces string
 }
 
@@ -204,6 +248,8 @@ type Progress struct {
 	ExternalID string
 	State      ProgressState
 	Detail     string // what it waits for, or why it failed
+	// Records are what the CA wants to see in the public DNS before it goes on.
+	Records []Record
 	// CertificateID is the CA's own id. It and PEM are set once issued.
 	CertificateID string
 	PEM           string // the certificate, and maybe its chain, in any order
@@ -213,6 +259,7 @@ type ProgressState string
 
 const (
 	ProgressWaiting ProgressState = "waiting"
+	ProgressProven  ProgressState = "proven" // see Validator
 	ProgressIssued  ProgressState = "issued"
 	ProgressFailed  ProgressState = "failed"
 )
@@ -291,7 +338,7 @@ func (e *Unsure) Unwrap() error { return e.Err }
 func (k Kind) Split(in, old map[string]string) (settings, secrets map[string]string, err error) {
 	settings, secrets = map[string]string{}, map[string]string{}
 	for name := range in {
-		if !slices.ContainsFunc(k.Fields, func(f Field) bool { return f.Name == name }) {
+		if !slices.ContainsFunc(k.Fields, func(f Field) bool { return f.Name == name && f.Make == nil }) {
 			return nil, nil, fmt.Errorf("%s has no setting called %q", k.Name, name)
 		}
 	}
@@ -299,6 +346,11 @@ func (k Kind) Split(in, old map[string]string) (settings, secrets map[string]str
 		v := strings.TrimSpace(in[f.Name])
 		if v == "" && f.Secret {
 			v = old[f.Name]
+		}
+		if v == "" && f.Make != nil {
+			if v, err = f.Make(); err != nil {
+				return nil, nil, err
+			}
 		}
 		if v == "" && len(f.Options) > 0 {
 			v = f.Options[0]

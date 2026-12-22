@@ -122,6 +122,8 @@ func (f fakeDNS) LookupNS(_ context.Context, name string) ([]*net.NS, error) {
 
 func (f fakeDNS) LookupCNAME(_ context.Context, name string) (string, error) { return name, nil }
 
+func (f fakeDNS) PublicTXT(context.Context, []string, string) ([]string, error) { return nil, nil }
+
 func (f fakeClient) Deployments(_ context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

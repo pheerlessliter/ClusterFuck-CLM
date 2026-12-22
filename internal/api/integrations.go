@@ -20,6 +20,9 @@ func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsReque
 	for _, k := range s.Kinds {
 		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, Fields: []IntegrationField{}}
 		for _, f := range k.Fields {
+			if f.Make != nil {
+				continue
+			}
 			kind.Fields = append(kind.Fields, IntegrationField{
 				Name: f.Name, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Options: list(f.Options),
 			})

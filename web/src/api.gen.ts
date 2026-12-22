@@ -1291,6 +1291,24 @@ export interface components {
             canWithdraw: boolean;
             /** @description True if approving it would skip the second person, so it needs a reason */
             needsReason: boolean;
+            /** @description What the CA wants to see in the public DNS first. Empty unless the status is `waiting` */
+            dnsRecords: components["schemas"]["ValidationRecord"][];
+        };
+        /** @description A TXT record that proves to the CA that a domain is yours. Keep the other values of the record */
+        ValidationRecord: {
+            /** @example _acme-challenge.www.example.com */
+            name: string;
+            value: string;
+            /**
+             * @description The integration that writes it and removes it again. Null if you have to add it yourself
+             * @example NS1
+             */
+            system: string | null;
+            /**
+             * @description `written` means that this server added it, but the world cannot see it yet
+             * @enum {string}
+             */
+            state: "missing" | "written" | "public";
         };
         CertificateRequestPage: {
             items: components["schemas"]["CertificateRequest"][];

@@ -32,6 +32,21 @@ func (f fake) LookupCNAME(_ context.Context, name string) (string, error) {
 	return name, nil
 }
 
+func (f fake) PublicTXT(context.Context, []string, string) ([]string, error) { return nil, nil }
+
+func TestFollow(t *testing.T) {
+	r := fake{aliases: map[string]string{"a.example.": "B.example.", "b.example.": "c.example.", "x.example.": "y.example.", "y.example.": "x.example."}}
+	if got, err := Follow(t.Context(), r, "a.example"); err != nil || got != "c.example" {
+		t.Errorf("got %q: %v", got, err)
+	}
+	if got, err := Follow(t.Context(), r, "c.example"); err != nil || got != "c.example" {
+		t.Errorf("got %q: %v", got, err)
+	}
+	if _, err := Follow(t.Context(), r, "x.example"); err == nil {
+		t.Error("a circle has no end")
+	}
+}
+
 func TestFind(t *testing.T) {
 	r := fake{
 		ns: map[string][]string{

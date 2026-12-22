@@ -49,6 +49,7 @@ func (w *Worker) Run(ctx context.Context) {
 	var wg sync.WaitGroup
 	wg.Go(func() { w.every(ctx, w.Poll, w.schedule) })
 	wg.Go(func() { w.every(ctx, time.Hour, w.cleanUp) })
+	wg.Go(func() { w.every(ctx, w.Poll, w.removeRecords) })
 	for range w.Parallel {
 		wg.Go(func() {
 			w.every(ctx, w.Poll, func(ctx context.Context) error {

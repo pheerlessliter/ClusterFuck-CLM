@@ -82,6 +82,7 @@ function RequestState({ request: r }: { request: Request }) {
         {r.status === "rejected" && r.decidedBy !== r.requester && `. Turned down by ${r.decidedBy}`}
         {r.status === "rejected" && r.decisionNote && `: ${r.decisionNote}`}
       </small>
+      {r.dnsRecords.some((d) => !d.system && d.state === "missing") && <RecordsToAdd records={r.dnsRecords} />}
       {(r.canApprove || r.canWithdraw) && (
         <span className="actions">
           {r.canApprove && (
@@ -96,6 +97,37 @@ function RequestState({ request: r }: { request: Request }) {
       )}
       {deciding && <DecisionDialog request={r} approve={deciding === "approve"} onClose={() => setDeciding(null)} />}
     </>
+  );
+}
+
+function RecordsToAdd({ records }: { records: Request["dnsRecords"] }) {
+  const [copied, setCopied] = useState<string | null>(null);
+  return (
+    <div className="records">
+      {records
+        .filter((d) => !d.system && d.state === "missing")
+        .map((d) => (
+          <dl key={d.name + d.value}>
+            <dt>TXT record</dt>
+            <dd>{d.name}</dd>
+            <dt>Value</dt>
+            <dd>
+              {d.value}{" "}
+              {/* Browsers leave it out on plain http. */}
+              {navigator.clipboard && (
+                <button
+                  type="button"
+                  className="plain"
+                  onClick={() => navigator.clipboard.writeText(d.value).then(() => setCopied(d.value))}
+                >
+                  {copied === d.value ? "Copied" : "Copy"}
+                </button>
+              )}
+            </dd>
+          </dl>
+        ))}
+      <small>Keep any other values of the record. It carries on by itself once the record is public.</small>
+    </div>
   );
 }
 

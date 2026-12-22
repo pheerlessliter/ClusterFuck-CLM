@@ -350,6 +350,27 @@ func (e SightingSource) Valid() bool {
 	}
 }
 
+// Defines values for ValidationRecordState.
+const (
+	Missing ValidationRecordState = "missing"
+	Public  ValidationRecordState = "public"
+	Written ValidationRecordState = "written"
+)
+
+// Valid indicates whether the value is a known member of the ValidationRecordState enum.
+func (e ValidationRecordState) Valid() bool {
+	switch e {
+	case Missing:
+		return true
+	case Public:
+		return true
+	case Written:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowStep.
 const (
 	Approval WorkflowStep = "approval"
@@ -603,7 +624,10 @@ type CertificateRequest struct {
 	DecisionNote  string              `json:"decisionNote"`
 
 	// Detail What it waits for, or why it failed. Can be empty
-	Detail     string             `json:"detail"`
+	Detail string `json:"detail"`
+
+	// DnsRecords What the CA wants to see in the public DNS first. Empty unless the status is `waiting`
+	DnsRecords []ValidationRecord `json:"dnsRecords"`
 	FinishedAt *time.Time         `json:"finishedAt"`
 	Id         openapi_types.UUID `json:"id"`
 
@@ -1200,6 +1224,24 @@ type User struct {
 	Sso      bool   `json:"sso"`
 	Username string `json:"username"`
 }
+
+// ValidationRecord A TXT record that proves to the CA that a domain is yours. Keep the other values of the record
+type ValidationRecord struct {
+	// Name Example: _acme-challenge.www.example.com
+	Name string `json:"name"`
+
+	// State `written` means that this server added it, but the world cannot see it yet
+	State ValidationRecordState `json:"state"`
+
+	// System The integration that writes it and removes it again. Null if you have to add it yourself
+	//
+	// Example: NS1
+	System *string `json:"system"`
+	Value  string  `json:"value"`
+}
+
+// ValidationRecordState `written` means that this server added it, but the world cannot see it yet
+type ValidationRecordState string
 
 // Workflow defines model for Workflow.
 type Workflow struct {
