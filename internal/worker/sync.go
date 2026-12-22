@@ -32,11 +32,13 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 	}
 	// A failed sync is a finding to show, not a job to repeat straight away:
 	// a rejected key will not fix itself.
-	status, problem, next := "succeeded", "", every
+	status, problem := "succeeded", ""
+	var soonest *time.Duration
 	switch {
 	case syncErr != nil:
 		slog.Warn("sync failed", "integration", *j.IntegrationID, "error", syncErr)
-		status, problem, next = "failed", syncErr.Error(), min(every, retrySync)
+		retry := retrySync
+		status, problem, soonest = "failed", syncErr.Error(), &retry
 	case len(gaps) > 0:
 		// The rest is up to date, and trying again sooner would not help.
 		slog.Warn("sync has gaps", "integration", *j.IntegrationID, "error", gaps)
@@ -54,15 +56,18 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 			return err
 		}
 		_, err = tx.Exec(ctx, `UPDATE integrations SET last_sync_at = now(), problem = NULLIF($2, ''),
-				last_success_at = CASE WHEN $3 THEN now() ELSE last_success_at END, 
+				problem_since = CASE WHEN $2 <> '' THEN COALESCE(problem_since, now()) END,
+				last_success_at = CASE WHEN $3 THEN now() ELSE last_success_at END,
 				-- Due already means it was edited during this sync, so it runs again.
 				next_sync_at = CASE WHEN next_sync_at BETWEEN (SELECT created_at FROM jobs WHERE id = $5) AND now()
-					THEN next_sync_at ELSE now() + $4::interval END
-			WHERE id = $1`, *j.IntegrationID, problem, syncErr == nil && len(gaps) == 0, next, j.ID)
+					THEN next_sync_at ELSE now() + LEAST(COALESCE(make_interval(mins => sync_minutes), $4::interval), $6::interval) END
+			WHERE id = $1`, *j.IntegrationID, problem, syncErr == nil && len(gaps) == 0, every, j.ID, soonest)
 		return err
 	})
 }
 
+// sync also returns the time until the next one, for an integration that has no
+// interval of its own.
 func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []string, every time.Duration, err error) {
 	connection, every, err := w.connect(ctx, id)
 	if err != nil {
@@ -110,11 +115,16 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []st
 
 func (w *Worker) connect(ctx context.Context, id uuid.UUID) (connection any, every time.Duration, err error) {
 	connection, kind, err := Connect(ctx, w.Store, w.Kinds, w.Secrets, id)
-	every = w.Sync
+	return connection, DefaultSync(kind, w.Sync), err
+}
+
+// DefaultSync is the time between syncs of an integration that has no interval
+// of its own. The setting of the server is for those that bring something in.
+func DefaultSync(kind integrations.Kind, setting time.Duration) time.Duration {
 	if kind.Alerts {
-		every = min(w.Sync, alertEvery)
+		return min(setting, alertEvery)
 	}
-	return connection, every, err
+	return setting
 }
 
 // Connect makes a client for an integration from its stored settings.

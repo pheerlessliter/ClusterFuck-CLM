@@ -731,7 +731,8 @@ export interface paths {
         get?: never;
         /**
          * Change an integration
-         * @description A secret setting that is left out or blank keeps its stored value.
+         * @description A secret setting that is left out or blank keeps its stored value. A sync
+         *     starts right away.
          */
         put: operations["updateIntegration"];
         post?: never;
@@ -1512,6 +1513,12 @@ export interface components {
         IntegrationSettings: {
             [key: string]: string;
         };
+        /**
+         * @description Minutes between syncs, or between messages if it sends alerts. Null or left out for
+         *     the default. A failed sync is tried again after 10 minutes, if that is sooner.
+         * @example 360
+         */
+        SyncMinutes: number | null;
         IntegrationField: {
             name: string;
             label: string;
@@ -1540,6 +1547,8 @@ export interface components {
             description: string;
             /** @description True if it sends alerts, instead of bringing anything in */
             alerts: boolean;
+            /** @description Minutes between syncs of an integration that has no `syncMinutes` */
+            defaultSyncMinutes: number;
             /** @description What the credentials must be allowed to do */
             permissions: components["schemas"]["IntegrationPermission"][];
             fields: components["schemas"]["IntegrationField"][];
@@ -1553,7 +1562,13 @@ export interface components {
             /** @description Whether people can request certificates through it */
             canIssue: boolean;
             settings: components["schemas"]["IntegrationSettings"];
+            syncMinutes: components["schemas"]["SyncMinutes"];
             syncing: boolean;
+            /**
+             * Format: date-time
+             * @description Null if it is turned off
+             */
+            nextSyncAt: string | null;
             /** Format: date-time */
             lastSyncAt: string | null;
             /** Format: date-time */
@@ -2737,6 +2752,7 @@ export interface operations {
                     kind: string;
                     name: components["schemas"]["Name"];
                     settings: components["schemas"]["IntegrationSettings"];
+                    syncMinutes?: components["schemas"]["SyncMinutes"];
                 };
             };
         };
@@ -2768,6 +2784,7 @@ export interface operations {
                     name: components["schemas"]["Name"];
                     enabled: boolean;
                     settings: components["schemas"]["IntegrationSettings"];
+                    syncMinutes?: components["schemas"]["SyncMinutes"];
                 };
             };
         };

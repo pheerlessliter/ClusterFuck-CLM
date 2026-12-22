@@ -82,8 +82,11 @@ and `data`, which holds the master key.
 | IBM NS1 Connect, Cloudflare DNS | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. The form lists the
-permissions that each one needs. Each one syncs every hour,
-and adds to the same records that scans and imports use. Certificates that
+permissions that each one needs, and sets how often it syncs: anything from every 5
+minutes to every 30 days, or the default of every hour. Between syncs, a stuck renewal
+or a new certificate there does not show here, so keep the platforms that serve your
+certificates frequent. A failed sync is tried again after 10 minutes at most. Each one
+adds to the same records that scans and imports use. Certificates that
 ended more than 30 days before they were first seen are left out. Disconnecting
 a system deletes its credentials and keeps the certificates it found.
 
@@ -323,7 +326,7 @@ After a move, the new CA also does the later renewals. Alerts show a batch as on
 ## Alerts
 
 An admin adds Slack or any other webhook on the Integrations page. Every five
-minutes, each one gets a single message with what is new, what got worse, and what
+minutes, or as often as you set, each one gets a single message with what is new, what got worse, and what
 is no longer a problem. It gets nothing when nothing changed.
 
 | What | When |
@@ -333,7 +336,7 @@ is no longer a problem. It gets nothing when nothing changed.
 | Renewals from here | When one fails, needs approval or a go-ahead, or waits for the CA or a platform for more than a day |
 | Domain validations | On the same days as certificates |
 | Hostnames | When the certificate served is wrong, or two checks in a row cannot connect |
-| Integrations | After 6 hours without a complete sync |
+| Integrations | When a problem with syncing lasts for 6 hours |
 
 Certificates that nothing uses, or that have been replaced, are left out. Set
 `CLM_PUBLIC_URL` to get links in the messages.
@@ -401,7 +404,7 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_OIDC_NAME` | `single sign-on` | Name on the sign-in button, such as `Okta` |
 | `CLM_OIDC_SCOPES` | `openid profile email groups` | What to ask the provider for |
 | `CLM_OIDC_GROUPS_CLAIM` | `groups` | Claim that lists the person's groups |
-| `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration |
+| `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration that has no interval of its own |
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
 | `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |

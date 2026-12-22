@@ -808,17 +808,27 @@ type Integration struct {
 	CertificateCount int  `json:"certificateCount"`
 
 	// DeploymentCount Places on the platform that serve certificates, even if it does not share the certificates themselves
-	DeploymentCount int                 `json:"deploymentCount"`
-	DomainCount     int                 `json:"domainCount"`
-	Enabled         bool                `json:"enabled"`
-	Id              openapi_types.UUID  `json:"id"`
-	Kind            string              `json:"kind"`
-	LastSuccessAt   *time.Time          `json:"lastSuccessAt"`
-	LastSyncAt      *time.Time          `json:"lastSyncAt"`
-	Name            string              `json:"name"`
-	Problem         *string             `json:"problem"`
-	Settings        IntegrationSettings `json:"settings"`
-	Syncing         bool                `json:"syncing"`
+	DeploymentCount int                `json:"deploymentCount"`
+	DomainCount     int                `json:"domainCount"`
+	Enabled         bool               `json:"enabled"`
+	Id              openapi_types.UUID `json:"id"`
+	Kind            string             `json:"kind"`
+	LastSuccessAt   *time.Time         `json:"lastSuccessAt"`
+	LastSyncAt      *time.Time         `json:"lastSyncAt"`
+	Name            string             `json:"name"`
+
+	// NextSyncAt Null if it is turned off
+	NextSyncAt *time.Time          `json:"nextSyncAt"`
+	Problem    *string             `json:"problem"`
+	Settings   IntegrationSettings `json:"settings"`
+
+	// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+	// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+	//
+	//
+	// Example: 360
+	SyncMinutes *SyncMinutes `json:"syncMinutes"`
+	Syncing     bool         `json:"syncing"`
 }
 
 // IntegrationField defines model for IntegrationField.
@@ -836,11 +846,14 @@ type IntegrationField struct {
 // IntegrationKind defines model for IntegrationKind.
 type IntegrationKind struct {
 	// Alerts True if it sends alerts, instead of bringing anything in
-	Alerts      bool               `json:"alerts"`
-	Description string             `json:"description"`
-	Fields      []IntegrationField `json:"fields"`
-	Id          string             `json:"id"`
-	Name        string             `json:"name"`
+	Alerts bool `json:"alerts"`
+
+	// DefaultSyncMinutes Minutes between syncs of an integration that has no `syncMinutes`
+	DefaultSyncMinutes int                `json:"defaultSyncMinutes"`
+	Description        string             `json:"description"`
+	Fields             []IntegrationField `json:"fields"`
+	Id                 string             `json:"id"`
+	Name               string             `json:"name"`
 
 	// Permissions What the credentials must be allowed to do
 	Permissions []IntegrationPermission `json:"permissions"`
@@ -1201,6 +1214,12 @@ type SkippedCount struct {
 	Reason string `json:"reason"`
 }
 
+// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+//
+// Example: 360
+type SyncMinutes = int
+
 // Team defines model for Team.
 type Team struct {
 	CertificateCount int                `json:"certificateCount"`
@@ -1457,6 +1476,13 @@ type CreateIntegrationJSONBody struct {
 	Kind     string              `json:"kind"`
 	Name     Name                `json:"name"`
 	Settings IntegrationSettings `json:"settings"`
+
+	// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+	// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+	//
+	//
+	// Example: 360
+	SyncMinutes *SyncMinutes `json:"syncMinutes"`
 }
 
 // UpdateIntegrationJSONBody defines body for UpdateIntegration for application/json ContentType.
@@ -1464,6 +1490,13 @@ type UpdateIntegrationJSONBody struct {
 	Enabled  bool                `json:"enabled"`
 	Name     Name                `json:"name"`
 	Settings IntegrationSettings `json:"settings"`
+
+	// SyncMinutes Minutes between syncs, or between messages if it sends alerts. Null or left out for
+	// the default. A failed sync is tried again after 10 minutes, if that is sooner.
+	//
+	//
+	// Example: 360
+	SyncMinutes *SyncMinutes `json:"syncMinutes"`
 }
 
 // ListLocationsParams defines parameters for ListLocations.

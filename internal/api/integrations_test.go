@@ -417,6 +417,108 @@ func TestIntegrations(t *testing.T) {
 	}
 }
 
+func TestSyncIntervals(t *testing.T) {
+	pager := integrations.Kind{ID: "pager", Name: "Pager", Alerts: true, Connect: func(map[string]string) (any, error) { return quietPager{}, nil }}
+	f := setup(t, pager)
+	admin := f.signIn("admin", password)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&worker.Worker{Store: f.store, Kinds: f.kinds, Secrets: f.secrets, Scanner: &scan.Scanner{},
+			Interval: time.Hour, Sync: time.Hour, Parallel: 2, Poll: 10 * time.Millisecond}).Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+
+	var kinds []api.IntegrationKind
+	admin.want(200, "GET", "/integration-kinds", nil, &kinds)
+	if kinds[0].DefaultSyncMinutes != 5 || kinds[1].DefaultSyncMinutes != 60 {
+		t.Fatalf("got %+v", kinds)
+	}
+
+	// next waits for the sync to end and returns the time from it to the next.
+	next := func(id string) (time.Duration, api.Integration) {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+			var all []api.Integration
+			admin.want(200, "GET", "/integrations", nil, &all)
+			for _, i := range all {
+				if i.Id.String() == id && !i.Syncing {
+					return i.NextSyncAt.Sub(*i.LastSyncAt), i
+				}
+			}
+		}
+		t.Fatal("the sync did not finish")
+		panic("unreachable")
+	}
+	create := func(in obj) string {
+		t.Helper()
+		var made api.Integration
+		admin.want(201, "POST", "/integrations", in, &made)
+		return made.Id.String()
+	}
+
+	right := obj{"key": "right"}
+	for _, bad := range []any{4, 43201, 7.5, "60"} {
+		admin.want(400, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": right, "syncMinutes": bad}, nil)
+	}
+	id := create(obj{"kind": "fake", "name": "CA", "settings": right, "syncMinutes": 1440})
+	if every, i := next(id); every != 24*time.Hour || *i.SyncMinutes != 1440 {
+		t.Fatalf("got %v and %+v", every, i)
+	}
+	put := func(in obj) {
+		t.Helper()
+		in["name"], in["enabled"] = "CA", true
+		admin.want(200, "PUT", "/integrations/"+id, in, nil)
+	}
+	put(obj{"settings": obj{}, "syncMinutes": 360})
+	if every, _ := next(id); every != 6*time.Hour {
+		t.Fatalf("got %v", every)
+	}
+	// A failure is tried again soon, but not sooner than asked for.
+	put(obj{"settings": obj{"key": "wrong"}, "syncMinutes": 1440})
+	if every, i := next(id); every != 10*time.Minute || i.Problem == nil {
+		t.Fatalf("got %v and %+v", every, i)
+	}
+	put(obj{"settings": obj{}, "syncMinutes": 5})
+	if every, _ := next(id); every != 5*time.Minute {
+		t.Fatalf("got %v", every)
+	}
+	var since, still *time.Time
+	const problemSince = `SELECT problem_since FROM integrations WHERE id = $1`
+	if err := f.store.QueryRow(ctx, problemSince, id).Scan(&since); err != nil || since == nil {
+		t.Fatal(since, err)
+	}
+	put(obj{"settings": obj{}, "syncMinutes": 5})
+	next(id)
+	if err := f.store.QueryRow(ctx, problemSince, id).Scan(&still); err != nil || still == nil || !still.Equal(*since) {
+		t.Fatal(since, still, err)
+	}
+	put(obj{"settings": right})
+	if every, i := next(id); every != time.Hour || i.SyncMinutes != nil {
+		t.Fatalf("got %v and %+v", every, i)
+	}
+	if err := f.store.QueryRow(ctx, problemSince, id).Scan(&since); err != nil || since != nil {
+		t.Fatal(since, err)
+	}
+	var off api.Integration
+	admin.want(200, "PUT", "/integrations/"+id, obj{"name": "CA", "enabled": false, "settings": obj{}}, &off)
+	if off.NextSyncAt != nil {
+		t.Fatalf("got %+v", off)
+	}
+
+	if every, _ := next(create(obj{"kind": "pager", "name": "Pager", "settings": obj{}})); every != 5*time.Minute {
+		t.Fatalf("got %v", every)
+	}
+	if every, _ := next(create(obj{"kind": "pager", "name": "Daily", "settings": obj{}, "syncMinutes": 1440})); every != 24*time.Hour {
+		t.Fatalf("got %v", every)
+	}
+}
+
+type quietPager struct{}
+
+func (quietPager) Notify(context.Context, integrations.Message) error { return nil }
+
 func toJSON(t *testing.T, v any) string {
 	t.Helper()
 	b, err := json.Marshal(v)

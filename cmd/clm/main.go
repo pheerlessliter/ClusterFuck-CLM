@@ -132,7 +132,7 @@ func run() error {
 	}
 	apiHandler, err := (&api.Server{
 		SSO:   sso,
-		Store: st, Version: version, Kinds: kinds, Secrets: box,
+		Store: st, Version: version, Kinds: kinds, Secrets: box, Sync: syncEvery,
 		SecureCookies: strings.HasPrefix(os.Getenv("CLM_PUBLIC_URL"), "https://"),
 	}).Handler()
 	if err != nil {
