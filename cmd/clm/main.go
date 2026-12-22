@@ -35,6 +35,7 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/netlify"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/ns1"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/paloalto"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/tencent"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/webhook"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
@@ -102,7 +103,7 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, google.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), ns1.Kind, cloudflare.DNSKind, ctlogs.Kind}
+	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, google.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), tencent.Kind, ns1.Kind, cloudflare.DNSKind, ctlogs.Kind}
 	kinds = append(kinds, webhook.Kinds(scanner.Control, scanner.AllowLocal)...)
 
 	resolver, dnsServers := net.DefaultResolver, dnshost.SystemServers()

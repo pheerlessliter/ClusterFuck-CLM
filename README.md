@@ -5,7 +5,7 @@ certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
 scanners for internal networks, teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
-Cloudflare, Netlify, AWS, Google Cloud, NS1 and Palo Alto Networks integrations, and a watch on the
+Cloudflare, Netlify, AWS, Google Cloud, Tencent Cloud, NS1 and Palo Alto Networks integrations, and a watch on the
 public Certificate Transparency logs. It can request and
 renew certificates from HydrantID, DigiCert and Let's Encrypt, and install the renewed
 ones on Akamai and on Palo Alto Networks firewalls. Everything else is read-only.
@@ -86,6 +86,7 @@ and `data`, which holds the master key.
 | Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Google Cloud | Certificates in Certificate Manager and the SSL certificates of Compute Engine, in one project or a whole organization, which load balancers use them, and renewals that are stuck or need you |
+| Tencent Cloud SSL Certificates | Certificates in one account, what uses them, such as CDN, EdgeOne or a load balancer, and renewals that are stuck or need you |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare SSL/TLS | Its own certificates and the ones you uploaded: what each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
@@ -168,6 +169,17 @@ the exact permissions.
 Certificate Manager allows 300 requests a minute, so an organization with 500 projects takes
 about two to four minutes.
 
+For Tencent Cloud, make a CAM sub-user with programmatic access only, and give it a custom
+policy with `ssl:DescribeCertificates`, `ssl:CreateCertificateBindResourceSyncTask`,
+`ssl:DescribeCertificateBindResourceTaskResult` and
+`ssl:DescribeCertificateBindResourceTaskDetail`. The second one starts a search for what uses
+a certificate; none of them change anything. Avoid the preset `QcloudSSLReadOnlyAccess`: it
+also covers `ssl:DescribeCertificateDetail`, whose answer has a field for the private key.
+Because that is the only call that returns a certificate, Tencent Cloud's certificates are
+described like those of Cloudflare, below. Accounts on tencentcloud.com and cloud.tencent.com are
+separate, and each account is one integration. A renewed certificate that is ready while the
+old one is still in use needs you, unless hosting is on there.
+
 The Domains page shows where the DNS records of each domain live. The provider
 comes from the domain's public nameservers, so it needs no integration, but the
 server must be able to look up public names. If its own DNS server cannot, or
@@ -190,7 +202,7 @@ no CA that the server trusts issued the certificate of the management interface,
 SHA-256 fingerprint. The whole running configuration is read, but only certificates and
 the names of what uses them are kept.
 
-Cloudflare and Netlify describe the certificates that they serve, but do not share them.
+Cloudflare, Netlify and Tencent Cloud describe the certificates that they hold, but do not share them.
 Those are in the inventory as "Reported by a platform", without a fingerprint or serial
 number. Once the same certificate comes in from a CA, an import or a hostname check, the
 two become one, so a certificate from HydrantID shows where Cloudflare serves it. They
