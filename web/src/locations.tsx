@@ -1,9 +1,9 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Link } from "react-router";
+import { Link, NavLink, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
-import { Dialog, ErrorNote, fromNow, Pager } from "./ui";
+import { Dialog, ErrorNote, formatDate, fromNow, Pager } from "./ui";
 
 const limit = 50;
 
@@ -32,13 +32,14 @@ export function Hostnames() {
   return (
     <main>
       <div className="title">
-        <h1>Hostnames</h1>
+        <h1>Locations</h1>
         {canEdit && (
           <button type="button" className="primary" onClick={() => setAdding(true)}>
             Add hostnames
           </button>
         )}
       </div>
+      <Tabs />
       <div className="filters">
         <input
           type="search"
@@ -91,6 +92,134 @@ export function Hostnames() {
   );
 }
 
+function Tabs() {
+  return (
+    <nav className="tabs" aria-label="Kinds of location">
+      <NavLink to="/locations" end>
+        Hostnames we check
+      </NavLink>
+      <NavLink to="/locations/platforms">Reported by platforms</NavLink>
+    </nav>
+  );
+}
+
+function Serving({ items }: { items: Schemas["LocationCertificate"][] }) {
+  if (items.length === 0) return <span className="muted">Nothing found</span>;
+  return items.map((c) => (
+    <div key={c.id}>
+      <Link to={`/certificates/${c.id}`}>{c.name}</Link>{" "}
+      <span className={c.status === "valid" ? "muted" : `status ${c.status}`}>
+        {c.status === "revoked" ? "revoked" : `${c.status === "expired" ? "ended" : "ends"} ${fromNow(c.notAfter)}`}
+      </span>
+    </div>
+  ));
+}
+
+export function Platforms() {
+  const [params] = useSearchParams();
+  const [q, setQ] = useState("");
+  const [offset, setOffset] = useState(0);
+  const [problem, setProblem] = useState(params.has("problem"));
+  const query = { q: q || undefined, problem: problem || undefined, limit, offset };
+  const list = useQuery({
+    queryKey: ["deployments", query],
+    queryFn: () => call(api.GET("/deployments", { params: { query } })),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <main>
+      <div className="title">
+        <h1>Locations</h1>
+      </div>
+      <Tabs />
+      <div className="filters">
+        <input
+          type="search"
+          aria-label="Search deployments"
+          placeholder="Search name or platform"
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOffset(0);
+          }}
+        />
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={problem}
+            onChange={(e) => {
+              setProblem(e.target.checked);
+              setOffset(0);
+            }}
+          />
+          Problems only
+        </label>
+      </div>
+      <ErrorNote error={list.error} />
+      {list.data?.items.length === 0 && (
+        <p className="empty">
+          {q || problem ? (
+            "Nothing matches."
+          ) : (
+            <>
+              Nothing reported yet. <Link to="/integrations">Connect a platform</Link> such as Akamai to see where it
+              serves your certificates and whether its renewals work.
+            </>
+          )}
+        </p>
+      )}
+      {!!list.data?.items.length && (
+        <table>
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Renewal</th>
+              <th>Serving</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.map((d) => (
+              <tr key={d.id}>
+                <td data-label="Name">
+                  <strong>{d.name}</strong>
+                  <small>
+                    {d.integration}: {d.place}
+                  </small>
+                </td>
+                <td data-label="Renewal">
+                  <RenewalStatus renewal={d.renewal} />
+                </td>
+                <td data-label="Serving">
+                  <Serving items={d.certificates} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {list.data && <Pager offset={offset} limit={limit} total={list.data.total} onChange={setOffset} />}
+    </main>
+  );
+}
+
+function RenewalStatus({ renewal: r }: { renewal: Schemas["Renewal"] }) {
+  const [tone, label] = {
+    idle: r.automatic ? ["valid", "Automatic"] : ["replaced", "By hand"],
+    running: ["valid", "In progress"],
+    needs_action: ["expired", "Waiting for you"],
+    failed: ["expired", "Failed"],
+  }[r.state] as [string, string];
+  return (
+    <>
+      <span className={`status ${tone}`}>{label}</span>
+      {r.detail && <div>{r.detail}</div>}
+      {r.state === "idle"
+        ? r.startsAt && <small>Starts {formatDate(r.startsAt)}</small>
+        : <small>Since {formatDate(r.since)}</small>}
+    </>
+  );
+}
+
 function Row({ location: l, canEdit }: { location: Schemas["Location"]; canEdit: boolean }) {
   const path = { params: { path: { id: l.id } } };
   const check = useMutation({
@@ -123,14 +252,7 @@ function Row({ location: l, canEdit }: { location: Schemas["Location"]; canEdit:
         <ErrorNote error={check.error ?? remove.error} />
       </td>
       <td data-label="Serving">
-        {l.certificates.map((c) => (
-          <div key={c.id}>
-            <Link to={`/certificates/${c.id}`}>{c.name}</Link> <span className={c.status === "valid" ? "muted" : `status ${c.status}`}>
-              {c.status === "expired" ? "ended" : "ends"} {fromNow(c.notAfter)}
-            </span>
-          </div>
-        ))}
-        {l.certificates.length === 0 && <span className="muted">Nothing found</span>}
+        <Serving items={l.certificates} />
       </td>
       {canEdit && (
         <td data-label="Actions">

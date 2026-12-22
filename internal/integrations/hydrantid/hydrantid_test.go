@@ -40,7 +40,7 @@ func client(t *testing.T, h http.HandlerFunc) *Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.backoff = time.Millisecond
+	c.rest.Backoff = time.Millisecond
 	return c
 }
 
@@ -127,7 +127,7 @@ func TestRejectedKeyIsNotRetried(t *testing.T) {
 		calls++
 		w.WriteHeader(http.StatusUnauthorized)
 	})
-	if _, err := c.Domains(context.Background()); err == nil || !strings.Contains(err.Error(), "rejected the API key") || calls != 1 {
+	if _, err := c.Domains(context.Background()); err == nil || !strings.Contains(err.Error(), "rejected the credentials") || calls != 1 {
 		t.Fatalf("%d calls, error %v", calls, err)
 	}
 }

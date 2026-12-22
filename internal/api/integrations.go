@@ -33,7 +33,7 @@ const integrationQuery = `
 	SELECT i.id, i.kind, i.name, i.enabled, i.settings, i.last_sync_at, i.last_success_at, i.problem,
 	       EXISTS (SELECT 1 FROM jobs WHERE integration_id = i.id AND status IN ('queued', 'running'))
 	           OR i.enabled AND i.next_sync_at <= now(),
-	       (SELECT count(*)::int FROM sightings WHERE integration_id = i.id),
+	       (SELECT count(DISTINCT certificate_id)::int FROM sightings WHERE integration_id = i.id AND current),
 	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id)
 	FROM integrations i `
 

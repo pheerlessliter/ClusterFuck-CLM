@@ -57,25 +57,28 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, err error
 	if err != nil {
 		return 0, err
 	}
-	// One part failing should not hide what the other can still report.
-	var certErr, domainErr error
+	// One part failing should not hide what the others can still report.
+	var errs []error
+	failed := func(part string, err error) {
+		// The same cause, such as a rejected key, usually stops them all.
+		if err != nil && !slices.ContainsFunc(errs, func(e error) bool { return errors.Unwrap(e).Error() == err.Error() }) {
+			errs = append(errs, fmt.Errorf("%s: %w", part, err))
+		}
+	}
 	if lister, ok := connection.(integrations.CertificateLister); ok {
-		skipped, certErr = w.syncCertificates(ctx, id, lister)
+		n, err := w.syncCertificates(ctx, id, lister)
+		skipped += n
+		failed("certificates", err)
+	}
+	if lister, ok := connection.(integrations.DeploymentLister); ok {
+		n, err := w.syncDeployments(ctx, id, lister)
+		skipped += n
+		failed("deployments", err)
 	}
 	if lister, ok := connection.(integrations.DomainLister); ok {
-		domainErr = w.syncDomains(ctx, id, lister)
+		failed("domains", w.syncDomains(ctx, id, lister))
 	}
-	// The same cause, such as a rejected key, usually stops both.
-	if certErr != nil && domainErr != nil && certErr.Error() == domainErr.Error() {
-		return skipped, certErr
-	}
-	if certErr != nil {
-		certErr = fmt.Errorf("certificates: %w", certErr)
-	}
-	if domainErr != nil {
-		domainErr = fmt.Errorf("domains: %w", domainErr)
-	}
-	return skipped, errors.Join(certErr, domainErr)
+	return skipped, errors.Join(errs...)
 }
 
 func (w *Worker) connect(ctx context.Context, id uuid.UUID) (any, error) {
@@ -105,7 +108,7 @@ func (w *Worker) connect(ctx context.Context, id uuid.UUID) (any, error) {
 
 func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister integrations.CertificateLister) (int, error) {
 	rows, err := w.Store.Query(ctx, `SELECT s.external_id, c.revoked_at IS NOT NULL
-		FROM sightings s JOIN certificates c ON c.id = s.certificate_id WHERE s.integration_id = $1`, id)
+		FROM sightings s JOIN certificates c ON c.id = s.certificate_id WHERE s.integration_id = $1 AND s.external_id IS NOT NULL`, id)
 	if err != nil {
 		return 0, err
 	}
@@ -143,6 +146,58 @@ func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister inte
 			return err
 		})
 	})
+}
+
+func (w *Worker) syncDeployments(ctx context.Context, id uuid.UUID, lister integrations.DeploymentLister) (int, error) {
+	known := func(sha256 string) (found bool, err error) {
+		err = w.Store.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM certificates WHERE sha256 = $1)`, sha256).Scan(&found)
+		return found, err
+	}
+	seen := []string{}
+	skipped, err := lister.Deployments(ctx, known, func(d integrations.Deployment) error {
+		seen = append(seen, d.ExternalID)
+		return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error { return saveDeployment(ctx, tx, id, d) })
+	})
+	if err != nil {
+		return skipped, err
+	}
+	// Only a complete listing shows what is gone.
+	_, err = w.Store.Exec(ctx, `DELETE FROM deployments WHERE integration_id = $1 AND NOT external_id = ANY($2)`, id, seen)
+	return skipped, err
+}
+
+func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d integrations.Deployment) error {
+	var id uuid.UUID
+	r := d.Renewal
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		ON CONFLICT (integration_id, external_id) DO UPDATE SET name = EXCLUDED.name, place = EXCLUDED.place,
+			auto_renews = EXCLUDED.auto_renews, renewal_state = EXCLUDED.renewal_state, renewal_detail = EXCLUDED.renewal_detail,
+			renewal_starts_at = EXCLUDED.renewal_starts_at, last_seen = now(),
+			renewal_since = CASE WHEN (old.renewal_state, old.renewal_detail) = (EXCLUDED.renewal_state, EXCLUDED.renewal_detail)
+				THEN old.renewal_since ELSE now() END
+		RETURNING id`,
+		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt).Scan(&id); err != nil {
+		return err
+	}
+	serving := slices.Clone(d.Known)
+	for _, c := range d.Certificates {
+		parsed := certs.FromX509(c)
+		if _, _, err := store.SaveCertificate(ctx, tx, parsed); err != nil {
+			return err
+		}
+		serving = append(serving, parsed.SHA256)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO sightings (certificate_id, source, integration_id, deployment_id)
+		SELECT id, 'integration', $1, $2 FROM certificates WHERE sha256 = ANY($3)
+		ON CONFLICT ON CONSTRAINT sightings_once DO UPDATE SET last_seen = now(), current = true`, integrationID, id, serving); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE sightings SET current = false
+		WHERE deployment_id = $1 AND current AND certificate_id NOT IN (SELECT id FROM certificates WHERE sha256 = ANY($2))`, id, serving)
+	return err
 }
 
 func (w *Worker) syncDomains(ctx context.Context, id uuid.UUID, lister integrations.DomainLister) error {

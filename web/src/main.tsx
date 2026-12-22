@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter, NavLink, Route, Routes } from "react-router";
 import { Account, Activity, People } from "./access";
 import { atLeast, queryClient } from "./api";
-import { Hostnames } from "./hostnames";
+import { Hostnames, Platforms } from "./locations";
 import { Domains, Integrations } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
 import { SignIn, signOut, useSession } from "./session";
@@ -34,7 +34,7 @@ function App() {
           <NavLink to="/" end>
             Certificates
           </NavLink>
-          <NavLink to="/hostnames">Hostnames</NavLink>
+          <NavLink to="/locations">Locations</NavLink>
           <NavLink to="/domains">Domains</NavLink>
           <NavLink to="/integrations">Integrations</NavLink>
           <NavLink to="/teams">Teams</NavLink>
@@ -50,7 +50,8 @@ function App() {
       <Routes>
         <Route path="/" element={<Inventory />} />
         <Route path="/certificates/:id" element={<CertificatePage />} />
-        <Route path="/hostnames" element={<Hostnames />} />
+        <Route path="/locations" element={<Hostnames />} />
+        <Route path="/locations/platforms" element={<Platforms />} />
         <Route path="/domains" element={<Domains />} />
         <Route path="/integrations" element={<Integrations />} />
         <Route path="/teams" element={<People />} />

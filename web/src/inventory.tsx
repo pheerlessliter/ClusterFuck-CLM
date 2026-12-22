@@ -83,6 +83,15 @@ export function Inventory() {
         )}
       </div>
 
+      {!!count?.deploymentProblems && (
+        <p className="notice">
+          <strong>
+            {count.deploymentProblems} deployment{count.deploymentProblems === 1 ? " needs" : "s need"} attention.
+          </strong>{" "}
+          <Link to="/locations/platforms?problem=1">See what is stuck</Link>
+        </p>
+      )}
+
       <div className="views">
         {views.map((v) => (
           <button
@@ -131,7 +140,7 @@ export function Inventory() {
           ) : (
             <>
               Nothing here yet. <Link to="/integrations">Connect a CA</Link>, import certificates you already have, or{" "}
-              <Link to="/hostnames">add hostnames</Link> to find the ones being served.
+              <Link to="/locations">add hostnames</Link> to find the ones being served.
             </>
           )}
         </p>
@@ -256,7 +265,7 @@ export function CertificatePage() {
   const now = sightings.filter((s) => s.current && s.location);
   const before = sightings.filter((s) => !s.current && s.location);
   const imported = sightings.find((s) => s.source === "import");
-  const reported = sightings.filter((s) => s.integration);
+  const reported = sightings.filter((s) => s.integration && !s.deploymentId);
   const download = `data:application/x-pem-file,${encodeURIComponent(detail.data.pem)}`;
   return (
     <main>
@@ -285,7 +294,7 @@ export function CertificatePage() {
           <h2>Where it is served</h2>
           {now.length === 0 && (
             <p className="empty">
-              Not seen anywhere right now. <Link to="/hostnames">Add the hostname</Link> that uses it to track it.
+              Not seen anywhere right now. <Link to="/locations">Add the hostname</Link> that uses it to track it.
             </p>
           )}
           <SightingList items={now} />
@@ -340,8 +349,9 @@ function SightingList({ items }: { items: Schemas["Sighting"][] }) {
   return (
     <ul className="rows">
       {items.map((s) => (
-        <li key={s.locationId}>
+        <li key={s.locationId ?? s.deploymentId}>
           <strong>{s.location}</strong>
+          {s.deploymentId && <small>Reported by {s.integration}</small>}
           <small>
             Since {formatDate(s.firstSeen)}, last seen {fromNow(s.lastSeen)}
           </small>

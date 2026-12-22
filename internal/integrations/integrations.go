@@ -60,6 +60,40 @@ type DomainLister interface {
 	Domains(ctx context.Context) ([]Domain, error)
 }
 
+// Deployment is a place on a platform that serves certificates.
+type Deployment struct {
+	ExternalID   string
+	Name         string // usually the main hostname
+	Place        string // where on the platform
+	Certificates []*x509.Certificate
+	// Known holds SHA-256 fingerprints, in lowercase hex, of served
+	// certificates that were not downloaded because they are already known.
+	Known   []string
+	Renewal Renewal
+}
+
+type Renewal struct {
+	Automatic bool
+	State     RenewalState
+	Detail    string
+	StartsAt  *time.Time
+}
+
+type RenewalState string
+
+const (
+	RenewalIdle        RenewalState = "idle" // nothing to do yet
+	RenewalRunning     RenewalState = "running"
+	RenewalNeedsAction RenewalState = "needs_action" // a person must do something
+	RenewalFailed      RenewalState = "failed"
+)
+
+type DeploymentLister interface {
+	// Deployments calls save for every deployment, including those that serve
+	// nothing yet. It returns how many certificates could not be read.
+	Deployments(ctx context.Context, known func(sha256 string) (bool, error), save func(Deployment) error) (skipped int, err error)
+}
+
 // Split checks settings against the kind's fields and separates out the
 // secret ones. Blank secrets fall back to those in old.
 func (k Kind) Split(in, old map[string]string) (settings, secrets map[string]string, err error) {

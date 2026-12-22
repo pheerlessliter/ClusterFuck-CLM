@@ -74,6 +74,12 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px;
 .views .expired strong { color: var(--bad); }
 .views .expiring strong { color: var(--warn); }
 
+.notice { background: var(--panel); border-left: 4px solid var(--bad); border-radius: 0 9px 9px 0; padding: 14px 18px; margin-bottom: 20px; }
+.tabs { display: flex; gap: 24px; margin-bottom: 20px; border-bottom: 1px solid var(--line); }
+.tabs a { padding: 8px 0; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.tabs a:hover, .tabs a.active { color: var(--ink); }
+.tabs a.active { border-color: var(--brand); }
+
 .filters { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
 .filters input[type="search"] { flex: 1 1 280px; width: auto; }
 .filters select { width: auto; flex: 0 1 190px; }

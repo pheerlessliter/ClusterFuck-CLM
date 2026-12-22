@@ -9,7 +9,7 @@ type Kind = Schemas["IntegrationKind"];
 
 const refresh = () =>
   Promise.all(
-    ["integrations", "certificates", "domains"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })),
+    ["integrations", "certificates", "deployments", "domains"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })),
   );
 
 const useIntegrations = () =>

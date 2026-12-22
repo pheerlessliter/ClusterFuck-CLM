@@ -352,6 +352,33 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Job" }
         default: { $ref: "#/components/responses/Error" }
+  /deployments:
+    get:
+      operationId: listDeployments
+      tags: [Locations]
+      summary: List where platforms say they serve certificates, problems first
+      description: |
+        Platforms such as Akamai report these, along with how their own
+        renewals are going.
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          description: Matches the name or the integration
+          schema: { type: string, maxLength: 200 }
+        - name: problem
+          in: query
+          description: Only deployments that are stuck, or serve an expired or revoked certificate
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeploymentPage" }
+        default: { $ref: "#/components/responses/Error" }
   /domains:
     get:
       operationId: listDomains
@@ -784,7 +811,7 @@ components:
         total: { type: integer }
     CertificateSummary:
       type: object
-      required: [total, expired, expiring, revoked, unowned, locationUnknown, locations, locationProblems]
+      required: [total, expired, expiring, revoked, unowned, locationUnknown, locations, locationProblems, deployments, deploymentProblems]
       properties:
         total: { type: integer }
         expired: { type: integer }
@@ -794,14 +821,17 @@ components:
         locationUnknown: { type: integer }
         locations: { type: integer }
         locationProblems: { type: integer }
+        deployments: { type: integer }
+        deploymentProblems: { type: integer }
     Sighting:
       type: object
-      required: [source, locationId, location, integration, firstSeen, lastSeen, current]
+      required: [source, locationId, location, deploymentId, integration, firstSeen, lastSeen, current]
       properties:
         source: { type: string, enum: [scan, import, integration] }
         integration: { type: string, nullable: true, description: Name of the integration that reported it }
         locationId: { type: string, format: uuid, nullable: true }
-        location: { type: string, nullable: true, example: "www.example.com:443" }
+        deploymentId: { type: string, format: uuid, nullable: true }
+        location: { type: string, nullable: true, example: "www.example.com:443", description: "The hostname that was checked, or the name of the deployment" }
         firstSeen: { type: string, format: date-time }
         lastSeen: { type: string, format: date-time }
         current: { type: boolean, description: False once a later check no longer finds it there }
@@ -868,6 +898,32 @@ components:
         error: { type: string, nullable: true }
         createdAt: { type: string, format: date-time }
         finishedAt: { type: string, format: date-time, nullable: true }
+    Renewal:
+      type: object
+      required: [automatic, state, detail, since, startsAt]
+      properties:
+        automatic: { type: boolean, description: False if a person has to supply each new certificate }
+        state: { type: string, enum: [idle, running, needs_action, failed] }
+        detail: { type: string, description: "The platform's own words. Can be empty" }
+        since: { type: string, format: date-time, description: When the state or detail last changed }
+        startsAt: { type: string, format: date-time, nullable: true, description: When the next renewal starts }
+    Deployment:
+      type: object
+      required: [id, name, place, integration, problem, renewal, certificates]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        place: { type: string, description: Where on the platform }
+        integration: { type: string }
+        problem: { type: boolean }
+        renewal: { $ref: "#/components/schemas/Renewal" }
+        certificates: { type: array, items: { $ref: "#/components/schemas/LocationCertificate" } }
+    DeploymentPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Deployment" } }
+        total: { type: integer }
     Domain:
       type: object
       required: [id, name, integration, status, method, validUntil]

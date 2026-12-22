@@ -4,8 +4,8 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus a read-only HydrantID integration. It does
-not connect to CDNs yet, and it does not issue or renew anything.
+teams, roles and an audit log, plus read-only HydrantID and Akamai
+integrations. It does not issue or renew anything yet.
 
 ## Try it
 
@@ -37,6 +37,7 @@ first start.
 | System | What it brings in |
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
+| Akamai | Certificates on the production network, and renewals that are stuck or need you |
 
 An admin connects a system on the Integrations page. Each one syncs every hour,
 and adds to the same records that scans and imports use. Certificates that
@@ -49,6 +50,11 @@ database.** Without it, every integration's credentials must be entered again.
 
 For HydrantID, create an API key for a user who can only read. The key sees the
 certificates that user sees.
+
+For Akamai, create an API client with read-only access to CPS, and give the
+contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
+this stays under that: the first sync takes about a minute for every 24
+certificates, and later ones only download what is new.
 
 ## Roles
 

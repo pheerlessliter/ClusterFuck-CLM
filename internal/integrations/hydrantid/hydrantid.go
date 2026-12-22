@@ -4,22 +4,18 @@
 package hydrantid
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
 var servers = map[string]string{
@@ -45,15 +41,9 @@ const (
 	pageSize = 200
 	// Certificates that ended longer ago than this are history, not inventory.
 	keepExpired = 30 * 24 * time.Hour
-	maxResponse = 64 << 20
 )
 
-type Client struct {
-	base    string
-	id, key string
-	http    *http.Client
-	backoff time.Duration
-}
+type Client struct{ rest *rest.Client }
 
 var (
 	_ integrations.CertificateLister = (*Client)(nil)
@@ -64,14 +54,10 @@ func New(base, id, key string) (*Client, error) {
 	if strings.ContainsAny(id, "\"\\\r\n") {
 		return nil, errors.New("the API key ID contains characters that are not allowed")
 	}
-	return &Client{base: base, id: id, key: key, backoff: 2 * time.Second, http: &http.Client{
-		Timeout: 60 * time.Second,
-		// A signature is only good for one address.
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	return &Client{&rest.Client{System: "HydrantID", Base: base, Sign: func(r *http.Request, body []byte) {
+		r.Header.Set("Authorization", hawkHeader(id, key, r.Method, r.URL, r.Header.Get("Content-Type"), body, time.Now().Unix(), rand.Text(), ""))
+	}}}, nil
 }
-
-var errNotFound = errors.New("HydrantID does not have this")
 
 type listItem struct {
 	ID               string `json:"id"`
@@ -141,7 +127,7 @@ func (c *Client) certificate(ctx context.Context, item listItem, known map[strin
 	if text == "" || revoked { // only the detail has the revocation date
 		var d detail
 		err := c.call(ctx, "GET", "/certificates/"+url.PathEscape(item.ID), nil, &d)
-		if errors.Is(err, errNotFound) {
+		if errors.Is(err, rest.ErrNotFound) {
 			return false, nil
 		}
 		if err != nil {
@@ -215,72 +201,6 @@ func parseTime(s string) *time.Time {
 	return nil
 }
 
-// call retries when HydrantID is busy or unreachable. Every request it is used
-// for only reads, so repeating one is harmless.
 func (c *Client) call(ctx context.Context, method, path string, in, out any) error {
-	for attempt := 1; ; attempt++ {
-		wait, err := c.once(ctx, method, path, in, out)
-		if err == nil || wait < 0 || attempt == 4 {
-			return err
-		}
-		wait = max(wait, c.backoff<<(attempt-1))
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(wait):
-		}
-	}
-}
-
-// once returns a negative wait if trying again would not help.
-func (c *Client) once(ctx context.Context, method, path string, in, out any) (wait time.Duration, err error) {
-	var body []byte
-	if in != nil {
-		if body, err = json.Marshal(in); err != nil {
-			return -1, err
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
-	if err != nil {
-		return -1, err
-	}
-	const contentType = "application/json"
-	if body != nil {
-		req.Header.Set("Content-Type", contentType)
-	}
-	req.Header.Set("Accept", contentType)
-	req.Header.Set("Authorization", hawkHeader(c.id, c.key, method, req.URL, contentType, body, time.Now().Unix(), rand.Text(), ""))
-
-	res, err := c.http.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return -1, ctx.Err()
-		}
-		return 0, fmt.Errorf("HydrantID could not be reached: %w", err)
-	}
-	defer res.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(res.Body, maxResponse+1))
-	if err != nil {
-		return 0, fmt.Errorf("the answer from HydrantID was cut off: %w", err)
-	}
-	if len(data) > maxResponse {
-		return -1, errors.New("the answer from HydrantID was too large")
-	}
-	switch {
-	case res.StatusCode == http.StatusOK:
-		if err := json.Unmarshal(data, out); err != nil {
-			return -1, fmt.Errorf("the answer from HydrantID could not be read: %w", err)
-		}
-		return 0, nil
-	case res.StatusCode == http.StatusNotFound:
-		return -1, errNotFound
-	case res.StatusCode == http.StatusUnauthorized:
-		return -1, errors.New("HydrantID rejected the API key. Check the key, and that this server's clock is right")
-	case res.StatusCode == http.StatusForbidden:
-		return -1, errors.New("the HydrantID user behind this API key is not allowed to read this")
-	case res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500:
-		seconds, _ := strconv.Atoi(res.Header.Get("Retry-After"))
-		return time.Duration(min(max(seconds, 0), 60)) * time.Second, fmt.Errorf("HydrantID answered with status %d", res.StatusCode)
-	}
-	return -1, fmt.Errorf("HydrantID answered with status %d", res.StatusCode)
+	return c.rest.Call(ctx, method, path, "application/json", in, out)
 }
