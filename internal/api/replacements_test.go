@@ -234,3 +234,74 @@ func worst(a, b int) int {
 	}
 	return b
 }
+
+// A CA that revokes its certificates can also replace them itself.
+func TestReplaceWithSameCA(t *testing.T) {
+	f := setup(t)
+	admin := f.signIn("admin", password)
+	olly, _ := f.user(admin, "olly", "operator")
+	ca := testcert.NewCA(t)
+	leaf := ca.Issue(t, testcert.Options{Names: []string{"a.example"}, NotAfter: time.Now().Add(300 * 24 * time.Hour)}).Leaf
+	f.fake.set(func() {
+		f.fake.certs = map[string]*x509.Certificate{"old-1": leaf}
+		f.fake.answer = func(o integrations.Order) integrations.Progress {
+			next, err := ca.Answer(o.CSR, time.Now(), time.Now().Add(90*24*time.Hour))
+			if err != nil {
+				t.Error(err)
+			}
+			return integrations.Progress{State: integrations.ProgressIssued, CertificateID: "new-1", PEM: testcert.PEM(tls.Certificate{Certificate: [][]byte{next.Raw}})}
+		}
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		(&worker.Worker{Store: f.store, Kinds: f.kinds, Secrets: f.secrets, Scanner: &scan.Scanner{}, Resolver: fakeDNS{},
+			Interval: time.Hour, Sync: time.Hour, Parallel: 3, Poll: 20 * time.Millisecond}).Run(ctx)
+	}()
+	t.Cleanup(func() { cancel(); <-done })
+	until := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+			if _, err := f.store.Exec(ctx, `UPDATE certificate_requests SET next_try_at = now() WHERE finished_at IS NULL`); err != nil {
+				t.Fatal(err)
+			}
+			if ok() {
+				return
+			}
+		}
+		t.Fatal("never happened: " + what)
+	}
+
+	admin.want(201, "POST", "/integrations", obj{"kind": "fake", "name": "CA", "settings": obj{"key": "right", "issuing": "on"}}, nil)
+	var page api.CertificatePage
+	until("sync", func() bool {
+		olly.want(200, "GET", "/certificates", nil, &page)
+		return page.Total == 1
+	})
+	var p api.Replacement
+	olly.want(201, "POST", "/replacements", obj{"issuers": []string{page.Items[0].Issuer}, "note": "Mass revocation", "expected": 1}, &p)
+	path := "/replacements/" + p.Id.String()
+	// Not even an operator approves their own batch. An admin needs a reason only for their own.
+	olly.want(403, "POST", path+"/decision", obj{"approve": true}, nil)
+	admin.want(200, "POST", path+"/decision", obj{"approve": true}, nil)
+	until("finished", func() bool {
+		olly.want(200, "GET", path, nil, &p)
+		return p.Status == api.ReplacementStatusFinished
+	})
+	if p.Target != nil || p.Counts.NotSeen != 1 {
+		t.Fatalf("got %+v", p)
+	}
+	f.fake.set(func() {
+		if len(f.fake.orders) != 1 || f.fake.orders[0].Replaces != "old-1" {
+			t.Errorf("got %+v", f.fake.orders)
+		}
+	})
+	// The old one is out of scope now, and the date leaves out the new one.
+	// Certificates have whole seconds.
+	var preview api.ReplacementPreview
+	olly.want(200, "POST", "/replacements/preview", obj{"issuers": p.Issuers, "issuedBefore": p.CreatedAt.Add(-time.Second)}, &preview)
+	if preview.Total != 0 {
+		t.Fatalf("got %+v", preview)
+	}
+}
