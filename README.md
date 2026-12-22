@@ -63,7 +63,8 @@ and `data`, which holds the master key.
 - **Certificates for exactly the same names are shown together.** Cloudflare, for example,
   serves an ECDSA and an RSA certificate side by side, and the public logs also have every
   earlier renewal. Each keeps its own record, because they have different keys and can end or
-  be revoked separately. Replaced ones fold away. For each certificate you see how many
+  be revoked separately. The row of a group opens to show them, and sums up those that are
+  served, with the first one to end. For each certificate you see how many
   sources see it live: hostname checks, each scanner and each platform. A CA, an import or a
   public log only shows that it exists.
 - **Hostname checks look at what is served.** Each connects like a browser,

@@ -100,13 +100,18 @@ td:first-child a { font-weight: 600; }
 .certificates thead th:nth-child(2) { width: 17%; }
 .certificates thead th:nth-child(3) { width: 21%; }
 .certificates thead th:nth-child(4) { width: 11%; }
-.group th { padding: 12px 16px 4px 0; border: 0; color: var(--ink); font-size: inherit; overflow-wrap: anywhere; }
-.group th strong { font-weight: 600; }
-.group th small { font-weight: 400; }
-.group td { padding-block: 8px; border: 0; }
-.group td:first-child { padding-left: 20px; }
-.group tr:last-child td { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-.group .plain { padding-block: 0; }
+/* Room on the left for the arrow of a group. */
+.certificates th:first-child, .certificates td:first-child { padding-left: 24px; }
+.expand { border: 0; background: none; padding: 0; font-weight: 600; text-align: left; white-space: normal; overflow-wrap: anywhere; position: relative; }
+.expand svg { position: absolute; left: -22px; top: 5px; width: 13px; height: 13px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.expand::before { content: ""; position: absolute; inset: -8px -8px -8px -26px; }
+.expand:hover svg { stroke: var(--ink); }
+.expand[aria-expanded="true"] svg { transform: rotate(90deg); }
+.group:has(.member) td { border-bottom-color: transparent; }
+.group:has(.member) tr:last-child td { border-bottom-color: var(--line); }
+.certificates .member td { padding-block: 8px; }
+.certificates .member td:first-child { padding-left: 48px; }
+.member .plain { padding-block: 0; }
 .total { margin-top: 16px; }
 .status { font-weight: 600; }
 .status.valid { color: var(--good); }
@@ -225,10 +230,11 @@ dialog header { display: flex; justify-content: space-between; align-items: cent
   td { display: grid; grid-template-columns: 84px minmax(0, 1fr); padding: 0; border: 0; }
   td::before { content: attr(data-label); color: var(--muted); font-size: 13px; grid-row: 1 / span 9; }
   td > * { grid-column: 2; }
-  .group th { padding: 0; }
-  .group tr, .group tr:last-child td { padding-block: 10px 0; border: 0; }
-  .group td, .group td:first-child, .group tr:last-child td { padding: 0; }
-  .group { display: block; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .certificates td, .certificates td:first-child, .certificates .member td, .certificates .member td:first-child { padding: 0; }
+  .expand { min-height: 0; padding-right: 26px; justify-self: start; }
+  .expand svg { left: auto; right: 0; }
+  .expand::before { inset: -10px -8px; }
+  .member { margin-left: 16px; }
 }
 
 /* Insights. The three series colors pass the checks for color blindness in this order. */
