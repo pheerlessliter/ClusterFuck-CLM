@@ -385,7 +385,9 @@ type DeploymentPage struct {
 
 // Domain defines model for Domain.
 type Domain struct {
-	Id openapi_types.UUID `json:"id"`
+	// Dns Where the DNS records of the domain live. Null until it has been looked up.
+	Dns *DomainDns         `json:"dns"`
+	Id  openapi_types.UUID `json:"id"`
 
 	// Integration Name of the integration whose CA validates it
 	Integration string       `json:"integration"`
@@ -397,6 +399,26 @@ type Domain struct {
 
 // DomainStatus defines model for Domain.Status.
 type DomainStatus string
+
+// DomainDns Where the DNS records of the domain live. Null until it has been looked up.
+type DomainDns struct {
+	// Integration Name of the integration that hosts the zone, if it is connected
+	Integration *string  `json:"integration"`
+	Nameservers []string `json:"nameservers"`
+
+	// Place Where in that system, such as the AWS account
+	//
+	// Example: web-team (123456789012)
+	Place *string `json:"place"`
+
+	// Provider Who runs the nameservers, or their own domain if they are not a known provider
+	//
+	// Example: Route 53
+	Provider string `json:"provider"`
+
+	// Zone The zone that holds the domain. Empty if it has no public nameservers
+	Zone string `json:"zone"`
+}
 
 // DomainPage defines model for DomainPage.
 type DomainPage struct {

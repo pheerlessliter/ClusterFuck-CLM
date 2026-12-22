@@ -760,7 +760,26 @@ export interface components {
             method: string;
             /** Format: date-time */
             validUntil: string | null;
+            dns: components["schemas"]["DomainDns"];
         };
+        /** @description Where the DNS records of the domain live. Null until it has been looked up. */
+        DomainDns: {
+            /** @description The zone that holds the domain. Empty if it has no public nameservers */
+            zone: string;
+            /**
+             * @description Who runs the nameservers, or their own domain if they are not a known provider
+             * @example Route 53
+             */
+            provider: string;
+            nameservers: string[];
+            /** @description Name of the integration that hosts the zone, if it is connected */
+            integration: string | null;
+            /**
+             * @description Where in that system, such as the AWS account
+             * @example web-team (123456789012)
+             */
+            place: string | null;
+        } | null;
         DomainPage: {
             items: components["schemas"]["Domain"][];
             total: number;

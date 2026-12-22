@@ -7,12 +7,15 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/dnshost"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 )
@@ -33,10 +36,10 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 	case syncErr != nil:
 		slog.Warn("sync failed", "integration", *j.IntegrationID, "error", syncErr)
 		status, problem, next = "failed", syncErr.Error(), min(w.Sync, retrySync)
-	case gaps != nil:
+	case len(gaps) > 0:
 		// The rest is up to date, and trying again sooner would not help.
 		slog.Warn("sync has gaps", "integration", *j.IntegrationID, "error", gaps)
-		problem = gaps.Error()
+		problem = strings.Join(gaps, " ")
 	case skipped > 0:
 		problem = fmt.Sprintf("%d certificates could not be read and were left out", skipped)
 	}
@@ -54,12 +57,12 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 				-- Due already means it was edited during this sync, so it runs again.
 				next_sync_at = CASE WHEN next_sync_at BETWEEN (SELECT created_at FROM jobs WHERE id = $5) AND now()
 					THEN next_sync_at ELSE now() + $4::interval END
-			WHERE id = $1`, *j.IntegrationID, problem, syncErr == nil && gaps == nil, next, j.ID)
+			WHERE id = $1`, *j.IntegrationID, problem, syncErr == nil && len(gaps) == 0, next, j.ID)
 		return err
 	})
 }
 
-func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps *integrations.Incomplete, err error) {
+func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []string, err error) {
 	connection, err := w.connect(ctx, id)
 	if err != nil {
 		return 0, nil, err
@@ -67,6 +70,13 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps *int
 	// One part failing should not hide what the others can still report.
 	var errs []error
 	failed := func(part string, err error) {
+		var gap *integrations.Incomplete
+		if errors.As(err, &gap) {
+			if !slices.Contains(gaps, gap.Reason) {
+				gaps = append(gaps, gap.Reason)
+			}
+			return
+		}
 		// The same cause, such as a rejected key, usually stops them all.
 		if err != nil && !slices.ContainsFunc(errs, func(e error) bool { return errors.Unwrap(e).Error() == err.Error() }) {
 			errs = append(errs, fmt.Errorf("%s: %w", part, err))
@@ -80,12 +90,13 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps *int
 	if lister, ok := connection.(integrations.DeploymentLister); ok {
 		n, err := w.syncDeployments(ctx, id, lister)
 		skipped += n
-		if !errors.As(err, &gaps) {
-			failed("deployments", err)
-		}
+		failed("deployments", err)
 	}
 	if lister, ok := connection.(integrations.DomainLister); ok {
 		failed("domains", w.syncDomains(ctx, id, lister))
+	}
+	if lister, ok := connection.(integrations.ZoneLister); ok {
+		failed("DNS zones", w.syncZones(ctx, id, lister))
 	}
 	return skipped, gaps, errors.Join(errs...)
 }
@@ -171,22 +182,55 @@ func (w *Worker) syncDeployments(ctx context.Context, id uuid.UUID, lister integ
 	if err != nil && !errors.As(err, &gaps) {
 		return skipped, err
 	}
-	// Only a complete listing shows what is gone.
-	rows, queryErr := w.Store.Query(ctx, `SELECT external_id FROM deployments WHERE integration_id = $1 AND NOT external_id = ANY($2)`, id, seen)
-	if queryErr != nil {
-		return skipped, queryErr
+	if err := w.removeGone(ctx, "deployments", id, seen, gaps); err != nil {
+		return skipped, err
 	}
-	gone, queryErr := pgx.CollectRows(rows, pgx.RowTo[string])
-	if queryErr != nil {
-		return skipped, queryErr
+	return skipped, err
+}
+
+// removeGone deletes what the integration no longer lists, except what it
+// could not look for. The table is one with integration_id and external_id.
+func (w *Worker) removeGone(ctx context.Context, table string, id uuid.UUID, seen []string, gaps *integrations.Incomplete) error {
+	rows, err := w.Store.Query(ctx, `SELECT external_id FROM `+table+` WHERE integration_id = $1 AND NOT external_id = ANY($2)`, id, seen)
+	if err != nil {
+		return err
+	}
+	gone, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
 	}
 	if gaps != nil {
 		gone = slices.DeleteFunc(gone, gaps.Unread)
 	}
-	if _, err := w.Store.Exec(ctx, `DELETE FROM deployments WHERE integration_id = $1 AND external_id = ANY($2)`, id, gone); err != nil {
-		return skipped, err
+	_, err = w.Store.Exec(ctx, `DELETE FROM `+table+` WHERE integration_id = $1 AND external_id = ANY($2)`, id, gone)
+	return err
+}
+
+func (w *Worker) syncZones(ctx context.Context, id uuid.UUID, lister integrations.ZoneLister) error {
+	zones, err := lister.Zones(ctx)
+	var gaps *integrations.Incomplete
+	if err != nil && !errors.As(err, &gaps) {
+		return err
 	}
-	return skipped, err
+	seen := []string{}
+	for _, z := range zones {
+		seen = append(seen, z.ExternalID)
+		nameservers := []string{}
+		for _, ns := range z.Nameservers {
+			nameservers = append(nameservers, strings.ToLower(strings.TrimSuffix(ns, ".")))
+		}
+		if _, err := w.Store.Exec(ctx, `
+			INSERT INTO dns_zones (integration_id, external_id, name, place, nameservers) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (integration_id, external_id) DO UPDATE SET name = EXCLUDED.name, place = EXCLUDED.place,
+				nameservers = EXCLUDED.nameservers, last_seen = now()`,
+			id, z.ExternalID, z.Name, z.Place, nameservers); err != nil {
+			return err
+		}
+	}
+	if err := w.removeGone(ctx, "dns_zones", id, seen, gaps); err != nil {
+		return err
+	}
+	return err
 }
 
 func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d integrations.Deployment) error {
@@ -228,7 +272,7 @@ func (w *Worker) syncDomains(ctx context.Context, id uuid.UUID, lister integrati
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
+	if err := pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error {
 		ids := []string{}
 		for _, d := range domains {
 			ids = append(ids, d.ExternalID)
@@ -243,5 +287,42 @@ func (w *Worker) syncDomains(ctx context.Context, id uuid.UUID, lister integrati
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM domain_validations WHERE integration_id = $1 AND NOT external_id = ANY($2)`, id, ids)
 		return err
-	})
+	}); err != nil {
+		return err
+	}
+	return w.findHosts(ctx, domains)
+}
+
+// findHosts looks up who hosts the DNS of each domain.
+func (w *Worker) findHosts(ctx context.Context, domains []integrations.Domain) error {
+	if len(domains) == 0 {
+		return nil
+	}
+	if !dnshost.Works(ctx, w.Resolver) {
+		slog.Warn("this server cannot look up public names, so the DNS host of each domain is not known. CLM_DNS_SERVER can name a DNS server that can")
+		return ctx.Err()
+	}
+	names := map[string]bool{}
+	for _, d := range domains {
+		names[d.Name] = true
+	}
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(8)
+	for name := range names {
+		group.Go(func() error {
+			host, err := dnshost.Find(ctx, w.Resolver, name)
+			if err != nil {
+				// What was found before is a better answer than none.
+				slog.Warn("nameservers not found out", "domain", name, "error", err)
+				return ctx.Err()
+			}
+			_, err = w.Store.Exec(ctx, `
+				INSERT INTO domain_dns (domain, zone, nameservers, provider) VALUES ($1, $2, $3, $4)
+				ON CONFLICT (domain) DO UPDATE SET zone = EXCLUDED.zone, nameservers = EXCLUDED.nameservers,
+					provider = EXCLUDED.provider, checked_at = now()`,
+				name, host.Zone, append([]string{}, host.Nameservers...), dnshost.Provider(host.Nameservers))
+			return err
+		})
+	}
+	return group.Wait()
 }

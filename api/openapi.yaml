@@ -930,7 +930,7 @@ components:
         total: { type: integer }
     Domain:
       type: object
-      required: [id, name, integration, status, method, validUntil]
+      required: [id, name, integration, status, method, validUntil, dns]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -938,6 +938,18 @@ components:
         status: { type: string, enum: [valid, expiring, expired, pending] }
         method: { type: string }
         validUntil: { type: string, format: date-time, nullable: true }
+        dns: { $ref: "#/components/schemas/DomainDns" }
+    DomainDns:
+      type: object
+      nullable: true
+      description: Where the DNS records of the domain live. Null until it has been looked up.
+      required: [zone, provider, nameservers, integration, place]
+      properties:
+        zone: { type: string, description: "The zone that holds the domain. Empty if it has no public nameservers" }
+        provider: { type: string, example: Route 53, description: "Who runs the nameservers, or their own domain if they are not a known provider" }
+        nameservers: { type: array, items: { type: string } }
+        integration: { type: string, nullable: true, description: "Name of the integration that hosts the zone, if it is connected" }
+        place: { type: string, nullable: true, example: "web-team (123456789012)", description: "Where in that system, such as the AWS account" }
     DomainPage:
       type: object
       required: [items, total]

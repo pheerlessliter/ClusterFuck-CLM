@@ -66,6 +66,22 @@ func (f *fakeAWS) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		json.NewEncoder(w).Encode(obj{"__type": code, "message": message})
 	}
+	if path, ok := strings.CutPrefix(r.URL.Path, "/2013-04-01/hostedzone"); ok {
+		w.Header().Set("Content-Type", "text/xml")
+		zone := func(id, private string) string {
+			return "<HostedZone><Id>/hostedzone/" + id + "</Id><Name>Shop.example.</Name><CallerReference>x</CallerReference><Config><PrivateZone>" + private + "</PrivateZone></Config></HostedZone>"
+		}
+		switch {
+		case f.denied[account+" dns"]:
+			w.WriteHeader(403)
+			fmt.Fprint(w, `<ErrorResponse><Error><Code>AccessDenied</Code><Message>No.</Message></Error></ErrorResponse>`)
+		case path == "/Z"+account:
+			fmt.Fprint(w, "<GetHostedZoneResponse>"+zone("Z"+account, "false")+"<DelegationSet><NameServers><NameServer>ns-1.awsdns-01.org</NameServer></NameServers></DelegationSet></GetHostedZoneResponse>")
+		default:
+			fmt.Fprint(w, "<ListHostedZonesResponse><HostedZones>"+zone("Z"+account, "false")+zone("private", "true")+"</HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>")
+		}
+		return
+	}
 	target := r.Header.Get("X-Amz-Target")
 	if target == "" {
 		r.ParseForm()
@@ -288,6 +304,38 @@ func TestOrganization(t *testing.T) {
 	_, _, err = read(t, settings(map[string]string{"accounts": "121212121212", "role": "clm-read", "external_id": "shared"}))
 	if err == nil || errors.As(err, &gaps) || err.Error() != "121212121212: AWS answered AccessDenied: Not authorized to perform: sts:AssumeRole" {
 		t.Errorf("got %v", err)
+	}
+}
+
+func TestZones(t *testing.T) {
+	f := newFake(t)
+	f.accounts = []obj{{"Id": "111111111111", "Name": "main", "State": "ACTIVE"}, {"Id": "222222222222", "Name": "web", "State": "ACTIVE"}, {"Id": "333333333333", "Name": "locked", "State": "ACTIVE"}}
+	f.denied["333333333333 dns"] = true
+	zones := func(more map[string]string) ([]integrations.Zone, error) {
+		s := settings(map[string]string{"scope": organization, "role": "clm-read", "external_id": "shared", "dns": readZones})
+		maps.Copy(s, more)
+		c, err := New(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c.Zones(t.Context())
+	}
+	got, err := zones(nil)
+	var gaps *integrations.Incomplete
+	if !errors.As(err, &gaps) || len(got) != 2 || gaps.Reason != "1 of 3 accounts could not be read. locked (333333333333): AWS answered AccessDenied: No." {
+		t.Fatalf("got %+v: %v", got, err)
+	}
+	if !gaps.Unread("arn:aws:route53::333333333333:hostedzone/Z") || gaps.Unread("arn:aws:route53::222222222222:hostedzone/Z") {
+		t.Error("only the zones of the locked account are unread")
+	}
+	i := slices.IndexFunc(got, func(z integrations.Zone) bool {
+		return z.ExternalID == "arn:aws:route53::222222222222:hostedzone/Z222222222222"
+	})
+	if i < 0 || got[i].Name != "shop.example" || got[i].Place != "web (222222222222)" || !slices.Equal(got[i].Nameservers, []string{"ns-1.awsdns-01.org"}) {
+		t.Errorf("got %+v", got)
+	}
+	if got, err := zones(map[string]string{"dns": "Leave out"}); err != nil || len(got) != 0 {
+		t.Errorf("got %+v: %v", got, err)
 	}
 }
 

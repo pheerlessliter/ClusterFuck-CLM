@@ -196,19 +196,28 @@ func (s *Server) ListDomains(ctx context.Context, r ListDomainsRequestObject) (L
 	if r.Params.Q != nil {
 		q = strings.ToLower(contains(*r.Params.Q))
 	}
-	const from = ` FROM domain_inventory WHERE domain LIKE $1 AND ($2::text IS NULL OR status = $2)`
+	const from = ` FROM domain_inventory WHERE (domain LIKE $1 OR lower(provider) LIKE $1 OR lower(place) LIKE $1) AND ($2::text IS NULL OR status = $2)`
 	var out DomainPage
 	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, q, r.Params.Status).Scan(&out.Total); err != nil {
 		return nil, err
 	}
 	limit, offset := page(r.Params.Limit, r.Params.Offset)
-	rows, err := s.Store.Query(ctx, `SELECT id, domain, integration_name, status, method, valid_until`+from+`
+	rows, err := s.Store.Query(ctx, `SELECT id, domain, integration_name, status, method, valid_until,
+		zone, provider, nameservers, dns_integration, place`+from+`
 		ORDER BY valid_until NULLS LAST, domain, id LIMIT $3 OFFSET $4`, q, r.Params.Status, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Domain, err error) {
-		return d, row.Scan(&d.Id, &d.Name, &d.Integration, &d.Status, &d.Method, &d.ValidUntil)
+		var zone, provider *string
+		var dns DomainDns
+		err = row.Scan(&d.Id, &d.Name, &d.Integration, &d.Status, &d.Method, &d.ValidUntil,
+			&zone, &provider, &dns.Nameservers, &dns.Integration, &dns.Place)
+		if zone != nil {
+			dns.Zone, dns.Provider = *zone, *provider
+			d.Dns = &dns
+		}
+		return d, err
 	})
 	out.Items = list(items)
 	return ListDomains200JSONResponse(out), err

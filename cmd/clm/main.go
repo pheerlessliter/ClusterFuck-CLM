@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -25,6 +26,7 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/cloudflare"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/hydrantid"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/netlify"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/ns1"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
@@ -91,7 +93,17 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind, aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind}
+	kinds := []integrations.Kind{hydrantid.Kind, aws.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, ns1.Kind}
+
+	resolver := net.DefaultResolver
+	if server := os.Getenv("CLM_DNS_SERVER"); server != "" {
+		if _, _, err := net.SplitHostPort(server); err != nil {
+			return errors.New("CLM_DNS_SERVER must be an address and port, such as 192.0.2.53:53")
+		}
+		resolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, network, server)
+		}}
+	}
 
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
@@ -129,7 +141,7 @@ func run() error {
 	var background sync.WaitGroup
 	background.Go(func() {
 		(&worker.Worker{
-			Store: st, Scanner: scanner, Kinds: kinds, Secrets: box,
+			Store: st, Scanner: scanner, Kinds: kinds, Secrets: box, Resolver: resolver,
 			Interval: interval, Sync: syncEvery, Parallel: 8, Poll: 2 * time.Second,
 		}).Run(ctx)
 	})
