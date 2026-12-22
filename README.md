@@ -5,9 +5,9 @@ certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
 teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
-Cloudflare, Netlify, AWS and NS1 integrations. It can request and renew certificates
-from HydrantID, DigiCert and Let's Encrypt, and install the renewed ones on Akamai. Everything
-else is read-only.
+Cloudflare, Netlify, AWS, NS1 and Palo Alto Networks integrations. It can request and
+renew certificates from HydrantID, DigiCert and Let's Encrypt, and install the renewed
+ones on Akamai and on Palo Alto Networks firewalls. Everything else is read-only.
 
 ## Try it
 
@@ -46,6 +46,7 @@ first start.
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
+| Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
 | IBM NS1 Connect | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. Each one syncs every hour,
@@ -110,6 +111,13 @@ For Akamai, create an API client with access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
 this stays under that: the first sync takes about a minute for every 24
 certificates, and later ones only download what is new.
+
+For Palo Alto Networks, create an administrator just for this, with a role that has the
+XML API permissions Configuration and Operational Requests, and make an API key for it.
+Connect Panorama for the firewalls that it manages, and each other firewall by itself. If
+no CA that the server trusts issued the certificate of the management interface, enter its
+SHA-256 fingerprint. The whole running configuration is read, but only certificates and
+the names of what uses them are kept.
 
 Cloudflare and Netlify do not share the certificates themselves. To also get
 those into the inventory, add the hostnames on the Locations page.
@@ -219,6 +227,30 @@ as Akamai asks for a new certificate.
 
 If something fails or you stop it, renewing again carries on from there. It does
 not get a second certificate from the CA if the first one can still be used.
+
+### Installing on Palo Alto Networks firewalls
+
+Off until an admin sets **Install renewed certificates** to `on`, and enters which
+administrator the API key belongs to. That one then also needs the XML API permissions
+Commit, Import and Export. This works for the certificates of SSL/TLS service profiles,
+which GlobalProtect and the management interface use:
+
+1. The firewall makes a key and a signing request, for a new certificate whose name starts
+   with `clm-`. The key never leaves the firewall.
+2. The CA issues the certificate, and it is imported. Nothing uses it yet.
+3. Someone from the owning team, or an operator, gives the go-ahead, unless the workflow
+   leaves that out.
+4. The profile gets the new certificate, and that is committed. If the commit fails, the
+   profile gets the old one back. The old certificate stays on the firewall.
+
+Only changes by that administrator are committed, so nobody else should work with the
+account. These still need a person:
+
+- Certificates in Panorama, because pushing a template also sends along what others have
+  committed there.
+- Certificates with more than four hostnames or four IP addresses, because a firewall
+  [cannot ask for more](https://knowledgebase.paloaltonetworks.com/KCSArticleDetail?id=kA1Ki000000TNebKAG).
+- Certificates that decryption rules use directly, and keys in a hardware security module.
 
 ### Replacing many at once
 
