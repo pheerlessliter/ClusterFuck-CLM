@@ -6,7 +6,9 @@ package cloudflare
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -21,8 +23,12 @@ var Kind = integrations.Kind{
 	ID:          "cloudflare",
 	Name:        "Cloudflare",
 	Description: "Reads edge certificates in every zone and shows renewals that are stuck. It changes nothing in Cloudflare.",
+	Permissions: []integrations.Permission{
+		{Name: "Zone: Zone: Read", Why: "Lists your zones."},
+		{Name: "Zone: SSL and Certificates: Read", Why: "Reads the edge certificates in each zone."},
+	},
 	Fields: []integrations.Field{
-		{Name: "token", Label: "API token", Secret: true, Help: "Give it two permissions: Zone Read, and SSL and Certificates Read. It covers the zones you allow."},
+		{Name: "token", Label: "API token", Secret: true, Help: "It covers the zones you choose under Zone Resources. For zones in several accounts, choose All zones."},
 	},
 	Connect: func(s map[string]string) (any, error) {
 		return New("https://api.cloudflare.com/client/v4", s["token"]), nil
@@ -90,15 +96,32 @@ func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), 
 	if err != nil {
 		return 0, fmt.Errorf("zones: %w", err)
 	}
+	if len(zones) == 0 {
+		// Cloudflare answers like this too when the token lacks Zone Read.
+		return 0, errors.New("the token cannot see any zones. Check that it has the permission Zone Read, and which zones it covers")
+	}
+	read := 0
+	unread := map[string]string{} // from the zone's ID to its name
+	var why error
 	for _, z := range zones {
 		if z.Status != "active" { // Cloudflare does not serve it
 			continue
 		}
 		packs, err := all[pack](ctx, c, "/zones/"+url.PathEscape(z.ID)+"/ssl/certificate_packs", "&status=all")
 		if err != nil {
-			return 0, fmt.Errorf("zone %s: %w", z.Name, err)
+			// A token can have other permissions in some zones or accounts.
+			if s := rest.Status(err); s != http.StatusForbidden && !errors.Is(err, rest.ErrNotFound) {
+				return 0, fmt.Errorf("zone %s: %w", z.Name, err)
+			}
+			unread[z.ID] = z.Name
+			why = err
+			continue
 		}
+		read++
 		for _, p := range packs {
+			if leftover(p, packs) {
+				continue
+			}
 			if d, ok := deployment(z, p, time.Now()); ok {
 				if err := save(d); err != nil {
 					return 0, err
@@ -106,7 +129,58 @@ func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), 
 			}
 		}
 	}
-	return 0, nil
+	if len(unread) == 0 {
+		return 0, nil
+	}
+	if read == 0 {
+		return 0, fmt.Errorf("no zone could be read: %w", why)
+	}
+	names := slices.Sorted(maps.Values(unread))
+	list := strings.Join(names[:min(len(names), 5)], ", ")
+	if more := len(names) - 5; more > 0 {
+		list += fmt.Sprintf(" and %d more", more)
+	}
+	return 0, &integrations.Incomplete{
+		Reason: fmt.Sprintf("%d of %d zones could not be read: %s. Check that the token has the permission SSL and Certificates Read there.", len(unread), read+len(unread), list),
+		Unread: func(externalID string) bool {
+			zone, _, _ := strings.Cut(externalID, "/")
+			_, failed := unread[zone]
+			return failed
+		},
+	}
+}
+
+// ends is when the first of the certificates that a pack serves ends, or nil
+// if it has none.
+func (p pack) ends() (at *time.Time) {
+	for _, c := range p.Certificates {
+		if c.Status == "active" && c.ExpiresOn != nil && (at == nil || c.ExpiresOn.Before(*at)) {
+			at = c.ExpiresOn
+		}
+	}
+	return at
+}
+
+// leftover tells whether a pack is an attempt that never led to a certificate,
+// while others in the same zone serve all of its names. Cloudflare keeps
+// listing those.
+func leftover(p pack, all []pack) bool {
+	if !strings.HasSuffix(p.Status, "_timed_out") || p.ends() != nil || len(p.Hosts) == 0 {
+		return false
+	}
+	served := map[string]bool{}
+	for _, other := range all {
+		if end := other.ends(); other.Status == "active" && end != nil && end.After(time.Now()) {
+			for _, h := range other.Hosts {
+				served[strings.ToLower(h)] = true
+			}
+		}
+	}
+	return !slices.ContainsFunc(p.Hosts, func(h string) bool {
+		h = strings.ToLower(h)
+		_, parent, _ := strings.Cut(h, ".")
+		return !served[h] && !served["*."+parent] // a wildcard covers one label
+	})
 }
 
 var kinds = map[string]string{
@@ -128,14 +202,9 @@ func deployment(z zone, p pack, now time.Time) (d integrations.Deployment, ok bo
 	if kind == "" {
 		kind = p.Type
 	}
-	d = integrations.Deployment{ExternalID: p.ID, Name: z.Name, Names: p.Hosts, Place: kind + " certificate in zone " + z.Name}
+	d = integrations.Deployment{ExternalID: z.ID + "/" + p.ID, Name: z.Name, Names: p.Hosts, Place: kind + " certificate in zone " + z.Name, EndsAt: p.ends()}
 	if len(p.Hosts) > 0 && !slices.Contains(p.Hosts, z.Name) {
 		d.Name = p.Hosts[0]
-	}
-	for _, c := range p.Certificates {
-		if c.Status == "active" && c.ExpiresOn != nil && (d.EndsAt == nil || c.ExpiresOn.Before(*d.EndsAt)) {
-			d.EndsAt = c.ExpiresOn
-		}
 	}
 
 	r := &d.Renewal
@@ -147,6 +216,9 @@ func deployment(z zone, p pack, now time.Time) (d integrations.Deployment, ok bo
 	case strings.HasSuffix(p.Status, "_timed_out"):
 		step := strings.ReplaceAll(strings.TrimSuffix(p.Status, "_timed_out"), "_", " ")
 		r.State, r.Detail = integrations.RenewalFailed, "Cloudflare gave up after "+step+" took too long."
+		if d.EndsAt == nil {
+			r.Detail += " It never got a certificate, and no other in this zone covers all of its names."
+		}
 	case p.Status == "pending_validation" && z.Type != "full":
 		// Cloudflare can only validate by itself where it runs the DNS.
 		r.State, r.Detail = integrations.RenewalNeedsAction, "Waiting for the domain to be validated. This zone's DNS is not at Cloudflare, so add the validation record where the DNS is."

@@ -27,6 +27,10 @@ var Kind = integrations.Kind{
 	ID:          "hydrantid",
 	Name:        "HydrantID",
 	Description: "Reads issued certificates, revocations and domain validation dates. Can also request and renew certificates.",
+	Permissions: []integrations.Permission{
+		{Name: "View certificates and domains", Why: "The key can do what its user can, so use a user who can only read."},
+		{Name: "Request certificates", Why: "For new certificates and renewals.", When: "you turn on requests"},
+	},
 	Fields: []integrations.Field{
 		{Name: "environment", Label: "Environment", Options: []string{"production", "staging"}},
 		{Name: "keyId", Label: "API key ID", Help: "Create a key under your user in HydrantID. It sees what that user can see."},

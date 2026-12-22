@@ -45,6 +45,14 @@ var Kind = integrations.Kind{
 	ID:          "aws",
 	Name:        "AWS Certificate Manager",
 	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS, except validation records in Route 53 once you turn that on.",
+	Permissions: []integrations.Permission{
+		{Name: "acm:ListCertificates, acm:DescribeCertificate, acm:GetCertificate", Why: "Reads the certificates and what uses them.", When: "you read accounts one by one or through a role"},
+		{Name: "route53:ListHostedZones, route53:GetHostedZone", Why: "Shows which account hosts each DNS zone.", When: "you read the DNS zones"},
+		{Name: "sts:AssumeRole", Why: "Lets the credentials use the role in each account.", When: "you enter a role"},
+		{Name: "organizations:ListAccounts", Why: "Finds every account.", When: "you read the whole organization through a role"},
+		{Name: "acm:GetInventoryConfiguration, acm:SearchInventory, acm:ListInventoryRelatedResources, acm:ListInventoryUsages", Why: "Reads the inventory.", When: "you read the ACM inventory"},
+		{Name: "route53:ListResourceRecordSets, route53:ChangeResourceRecordSets", Why: "Adds and removes validation records.", When: "you turn on validation records"},
+	},
 	Fields: []integrations.Field{
 		{Name: "scope", Label: "What to read", Options: []string{listed, organization, inventory}, Help: "The ACM inventory needs a paid ACM plan (Essentials or Pro) and no role in each account, but does not share the certificates themselves."},
 		{Name: "regions", Label: "Regions", Help: "Separated by commas, such as us-east-1, eu-west-1. CloudFront uses us-east-1. For the ACM inventory, enter only its home Region."},

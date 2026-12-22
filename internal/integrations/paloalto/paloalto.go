@@ -41,6 +41,11 @@ func Kind(control func(network, address string, c syscall.RawConn) error, roots 
 		ID:          "paloalto",
 		Name:        "Palo Alto Networks",
 		Description: "Reads the certificates of a firewall, or of the templates in Panorama, and shows what uses them. Can also renew them on a firewall, where the private key never leaves it.",
+		Permissions: []integrations.Permission{
+			{Name: "XML API: Configuration", Why: "Reads the certificates and what uses them."},
+			{Name: "XML API: Operational Requests", Why: "Reads the state of the firewall or Panorama."},
+			{Name: "XML API: Commit, Import and Export", Why: "Installs renewed certificates.", When: "you turn on installing"},
+		},
 		Fields: []integrations.Field{
 			{Name: "host", Label: "Address", Help: "Of the management interface, such as fw1.example.com. For firewalls that Panorama manages, connect Panorama. For a high-availability pair, connect one of the two."},
 			{Name: "key", Label: "API key", Secret: true, Help: "Its administrator needs the XML API permissions Configuration and Operational Requests, and for renewals also Commit, Import and Export."},

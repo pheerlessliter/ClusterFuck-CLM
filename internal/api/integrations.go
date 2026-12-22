@@ -18,7 +18,10 @@ import (
 func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsRequestObject) (ListIntegrationKindsResponseObject, error) {
 	out := ListIntegrationKinds200JSONResponse{}
 	for _, k := range s.Kinds {
-		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, Fields: []IntegrationField{}}
+		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, Fields: []IntegrationField{}, Permissions: []IntegrationPermission{}}
+		for _, p := range k.Permissions {
+			kind.Permissions = append(kind.Permissions, IntegrationPermission{Name: p.Name, Why: p.Why, When: p.When})
+		}
 		for _, f := range k.Fields {
 			if f.Make != nil {
 				continue
@@ -37,12 +40,13 @@ const integrationQuery = `
 	       EXISTS (SELECT 1 FROM jobs WHERE integration_id = i.id AND status IN ('queued', 'running'))
 	           OR i.enabled AND i.next_sync_at <= now(),
 	       (SELECT count(DISTINCT certificate_id)::int FROM sightings WHERE integration_id = i.id AND current),
-	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id)
+	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id),
+	       (SELECT count(*)::int FROM deployments WHERE integration_id = i.id)
 	FROM integrations i `
 
 func scanIntegration(row pgx.CollectableRow) (i Integration, err error) {
 	err = row.Scan(&i.Id, &i.Kind, &i.Name, &i.Enabled, &i.Settings, &i.LastSyncAt, &i.LastSuccessAt, &i.Problem,
-		&i.Syncing, &i.CertificateCount, &i.DomainCount)
+		&i.Syncing, &i.CertificateCount, &i.DomainCount, &i.DeploymentCount)
 	i.CanIssue = i.Enabled && canIssue(i.Settings)
 	return i, err
 }

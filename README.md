@@ -80,7 +80,8 @@ and `data`, which holds the master key.
 | Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
 | IBM NS1 Connect | Which DNS zones it hosts |
 
-An admin connects a system on the Integrations page. Each one syncs every hour,
+An admin connects a system on the Integrations page. The form lists the
+permissions that each one needs. Each one syncs every hour,
 and adds to the same records that scans and imports use. Certificates that
 ended more than 30 days before they were first seen are left out. Disconnecting
 a system deletes its credentials and keeps the certificates it found.
@@ -154,7 +155,10 @@ Cloudflare and Netlify do not share the certificates themselves. To also get
 those into the inventory, add the hostnames on the Locations page.
 
 For Cloudflare, create an API token with Zone Read, and SSL and Certificates
-Read. For Netlify, create a personal access token. Netlify has no read-only
+Read. Under Zone Resources, choose All zones to cover every account that you can reach.
+Zones that the token cannot read are named, and the rest is still kept up to date.
+Attempts that Cloudflare gave up on are left out if other certificates in the zone
+serve the same names. For Netlify, create a personal access token. Netlify has no read-only
 tokens, so use a user with as little access as possible.
 
 ## Requests and renewals

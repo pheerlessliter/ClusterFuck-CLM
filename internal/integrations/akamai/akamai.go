@@ -27,6 +27,10 @@ var Kind = integrations.Kind{
 	ID:          "akamai",
 	Name:        "Akamai",
 	Description: "Reads certificates on the production network and shows renewals that are stuck. Can also install renewed certificates from another CA.",
+	Permissions: []integrations.Permission{
+		{Name: "CPS: READ-ONLY", Why: "Reads certificates and the state of their renewals."},
+		{Name: "CPS: READ-WRITE", Why: "Installs renewed certificates. Use it instead of READ-ONLY.", When: "you turn on installing"},
+	},
 	Fields: []integrations.Field{
 		{Name: "host", Label: "Host", Help: "The host line of the API client's .edgerc file. The client needs access to CPS. Read-only is enough unless it installs certificates."},
 		{Name: "contracts", Label: "Contract IDs", Help: "Separate several with commas."},

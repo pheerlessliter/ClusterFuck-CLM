@@ -23,12 +23,21 @@ type Field struct {
 	Make func() (string, error)
 }
 
+type Permission struct {
+	Name string
+	Why  string
+	When string // if set, it is only needed then
+}
+
 // Kind describes a system that can be connected.
 type Kind struct {
 	ID          string
 	Name        string
 	Description string
 	Fields      []Field
+	// Permissions is what the credentials must be allowed to do, by the names
+	// that the system itself uses, so that a person can set them up from it.
+	Permissions []Permission
 	// Alerts means that Connect returns a Notifier.
 	Alerts bool
 	// Connect makes a client from complete settings. It does no network traffic.

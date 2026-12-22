@@ -799,18 +799,21 @@ type ImportResult struct {
 // Integration defines model for Integration.
 type Integration struct {
 	// CanIssue Whether people can request certificates through it
-	CanIssue         bool                `json:"canIssue"`
-	CertificateCount int                 `json:"certificateCount"`
-	DomainCount      int                 `json:"domainCount"`
-	Enabled          bool                `json:"enabled"`
-	Id               openapi_types.UUID  `json:"id"`
-	Kind             string              `json:"kind"`
-	LastSuccessAt    *time.Time          `json:"lastSuccessAt"`
-	LastSyncAt       *time.Time          `json:"lastSyncAt"`
-	Name             string              `json:"name"`
-	Problem          *string             `json:"problem"`
-	Settings         IntegrationSettings `json:"settings"`
-	Syncing          bool                `json:"syncing"`
+	CanIssue         bool `json:"canIssue"`
+	CertificateCount int  `json:"certificateCount"`
+
+	// DeploymentCount Places on the platform that serve certificates, even if it does not share the certificates themselves
+	DeploymentCount int                 `json:"deploymentCount"`
+	DomainCount     int                 `json:"domainCount"`
+	Enabled         bool                `json:"enabled"`
+	Id              openapi_types.UUID  `json:"id"`
+	Kind            string              `json:"kind"`
+	LastSuccessAt   *time.Time          `json:"lastSuccessAt"`
+	LastSyncAt      *time.Time          `json:"lastSyncAt"`
+	Name            string              `json:"name"`
+	Problem         *string             `json:"problem"`
+	Settings        IntegrationSettings `json:"settings"`
+	Syncing         bool                `json:"syncing"`
 }
 
 // IntegrationField defines model for IntegrationField.
@@ -833,6 +836,23 @@ type IntegrationKind struct {
 	Fields      []IntegrationField `json:"fields"`
 	Id          string             `json:"id"`
 	Name        string             `json:"name"`
+
+	// Permissions What the credentials must be allowed to do
+	Permissions []IntegrationPermission `json:"permissions"`
+}
+
+// IntegrationPermission defines model for IntegrationPermission.
+type IntegrationPermission struct {
+	// Name What the system itself calls it
+	//
+	// Example: Zone: SSL and Certificates: Read
+	Name string `json:"name"`
+
+	// When If not empty, it is only needed when this is so
+	//
+	// Example: you turn on requests
+	When string `json:"when"`
+	Why  string `json:"why"`
 }
 
 // IntegrationSettings defines model for IntegrationSettings.

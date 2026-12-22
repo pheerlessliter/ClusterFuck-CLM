@@ -21,6 +21,9 @@ var Kind = integrations.Kind{
 	ID:          "netlify",
 	Name:        "Netlify",
 	Description: "Reads the certificates of sites with a custom domain and shows renewals that are late. It changes nothing in Netlify.",
+	Permissions: []integrations.Permission{
+		{Name: "Access to the team that owns the sites", Why: "Reads sites and their certificates. Netlify has no read-only tokens, so use a user with as little access as possible."},
+	},
 	Fields: []integrations.Field{
 		{Name: "token", Label: "Personal access token", Secret: true, Help: "Netlify has no read-only tokens. This one can do whatever its user can, so use a user with as little access as possible, and allow access to your SAML team if you have one."},
 	},

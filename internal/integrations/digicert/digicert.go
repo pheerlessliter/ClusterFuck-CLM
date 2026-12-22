@@ -32,6 +32,10 @@ var Kind = integrations.Kind{
 	ID:          "digicert",
 	Name:        "DigiCert",
 	Description: "Reads issued certificates, revocations and domain validation dates from CertCentral. Can also request and renew certificates.",
+	Permissions: []integrations.Permission{
+		{Name: "API key restricted to View Only", Why: "Reads orders, certificates and domains."},
+		{Name: "API key that may place orders", Why: "For new certificates and renewals. Use it instead of a View Only key.", When: "you turn on requests"},
+	},
 	Fields: []integrations.Field{
 		{Name: "region", Label: "Account location", Options: []string{"United States", "Europe"}, Help: "Europe is for accounts at certcentral.digicert.eu."},
 		{Name: "key", Label: "API key", Secret: true, Help: "A View Only key is enough, unless you want to request certificates."},
