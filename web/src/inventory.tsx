@@ -172,7 +172,7 @@ export function Inventory() {
         </p>
       )}
       {!!list.data?.items.length && (
-        <table aria-busy={list.isPlaceholderData}>
+        <table className="certificates" aria-busy={list.isPlaceholderData}>
           <thead>
             <tr>
               <th>Name</th>

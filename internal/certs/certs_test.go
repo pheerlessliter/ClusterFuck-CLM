@@ -60,3 +60,19 @@ func TestParsePEMRefuses(t *testing.T) {
 		}
 	}
 }
+
+func TestReadableIssuer(t *testing.T) {
+	for in, want := range map[string]string{
+		"/Country=US/Organization=IdenTrust/OrganizationalUnit=HydrantID Trusted Certificate Service/CommonName=HydrantID Server CA O1": "IdenTrust HydrantID Server CA O1",
+		"/C=US/O=DigiCert Inc/CN=DigiCert TLS RSA CA": "DigiCert Inc DigiCert TLS RSA CA",
+		"/O=Example/CN=Example CA":                    "Example CA",
+		"/O=Example A/S/CN=Issuing CA":                "Example A/S Issuing CA",
+		"/Country=US":                                 "/Country=US",
+		"LetsEncrypt":                                 "LetsEncrypt",
+		"":                                            "",
+	} {
+		if got := certs.ReadableIssuer(in); got != want {
+			t.Errorf("%q became %q, want %q", in, got, want)
+		}
+	}
+}

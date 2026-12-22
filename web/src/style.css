@@ -93,6 +93,12 @@ table[aria-busy="true"] { opacity: 0.6; }
 th { text-align: left; font-weight: 600; font-size: 13px; color: var(--muted); padding: 8px 16px 8px 0; border-bottom: 1px solid var(--line); }
 td { vertical-align: top; padding: 12px 16px 12px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 td:first-child a { font-weight: 600; }
+/* Set widths, so that one long issuer or name can't squeeze the other columns. */
+.certificates { table-layout: fixed; }
+.certificates th:nth-child(1) { width: 38%; }
+.certificates th:nth-child(2) { width: 17%; }
+.certificates th:nth-child(3) { width: 12%; }
+.certificates th:nth-child(4) { width: 13%; }
 .status { font-weight: 600; }
 .status.valid { color: var(--good); }
 .status.expiring { color: var(--warn); }

@@ -12,6 +12,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -125,15 +126,52 @@ func issuer(c *x509.Certificate) string {
 	if len(c.Issuer.Organization) > 0 {
 		org = clean(c.Issuer.Organization[0])
 	}
-	switch {
-	case cn == "" && org == "":
+	if cn == "" && org == "" {
 		return clean(c.Issuer.String())
+	}
+	return issuerName(org, cn)
+}
+
+func issuerName(org, cn string) string {
+	switch {
 	case cn == "":
 		return org
 	case org == "" || strings.Contains(cn, org):
 		return cn
 	}
 	return org + " " + cn
+}
+
+var slashAttribute = regexp.MustCompile(`/([A-Za-z]+)=`)
+
+// ReadableIssuer turns an issuer written as /Country=US/Organization=Example/CommonName=Example CA,
+// or with the short names C, O and CN, into the name that Parse would give it.
+// It returns anything else as it is.
+func ReadableIssuer(s string) string {
+	attributes := slashAttribute.FindAllStringSubmatchIndex(s, -1)
+	if len(attributes) == 0 || attributes[0][0] != 0 {
+		return s
+	}
+	org, cn := "", ""
+	for i, a := range attributes {
+		end := len(s)
+		if i+1 < len(attributes) {
+			end = attributes[i+1][0]
+		}
+		value := strings.TrimSpace(s[a[1]:end])
+		switch strings.ToLower(s[a[2]:a[3]]) {
+		case "organization", "o":
+			if org == "" {
+				org = value
+			}
+		case "commonname", "cn":
+			cn = value
+		}
+	}
+	if org == "" && cn == "" {
+		return s
+	}
+	return issuerName(org, cn)
 }
 
 func describeKey(key any, algorithm x509.PublicKeyAlgorithm) string {
