@@ -3,6 +3,7 @@ package worker
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"log/slog"
 	"math/rand/v2"
@@ -28,6 +29,9 @@ const (
 	// Locks are renewed while a job runs, so this only decides how soon a
 	// dead process's jobs are picked up.
 	lockFor = 2 * time.Minute
+	// These are in polls: half a minute and an hour, usually.
+	chainsEvery   = 15
+	insightsEvery = 1800
 )
 
 type Worker struct {
@@ -41,6 +45,10 @@ type Worker struct {
 	Interval  time.Duration // between checks of one location
 	Sync      time.Duration // between syncs of one integration, unless it has its own interval
 	Parallel  int
+	// PublicRoots are the CAs that browsers trust. Nil means those of the system.
+	PublicRoots *x509.CertPool
+	// CAReports is the bug tracker to read reports about CAs from. Empty means not to.
+	CAReports string
 	Poll      time.Duration
 }
 
@@ -50,6 +58,11 @@ func (w *Worker) Run(ctx context.Context) {
 	wg.Go(func() { w.every(ctx, w.Poll, w.schedule) })
 	wg.Go(func() { w.every(ctx, time.Hour, w.cleanUp) })
 	wg.Go(func() { w.every(ctx, w.Poll, w.removeRecords) })
+	wg.Go(func() { w.every(ctx, chainsEvery*w.Poll, w.completeChains) })
+	wg.Go(func() { w.every(ctx, insightsEvery*w.Poll, w.recordInsights) })
+	if w.CAReports != "" {
+		wg.Go(func() { w.every(ctx, chainsEvery*w.Poll, w.readCAReports) })
+	}
 	for range w.Parallel {
 		wg.Go(func() {
 			w.every(ctx, w.Poll, func(ctx context.Context) error {
@@ -283,6 +296,9 @@ func (w *Worker) checkLocation(ctx context.Context, j job) error {
 				return err
 			}
 			seen = append(seen, certID)
+		}
+		if err := store.SaveCAs(ctx, tx, res.CAs); err != nil {
+			return err
 		}
 		// A failed connection says nothing about what is installed there.
 		if res.Complete && len(seen) > 0 {

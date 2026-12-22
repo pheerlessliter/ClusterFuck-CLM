@@ -63,6 +63,16 @@ func Kind(control func(network, address string, c syscall.RawConn) error, roots 
 			integrations.IssuingField,
 			{Name: "account_key", Label: "Account key", Secret: true, Make: newKey},
 		},
+		CA: func(s map[string]string) string {
+			switch s["ca"] {
+			case production:
+				return "Let's Encrypt"
+			case custom:
+				// Such as acme.zerossl.com or dv.acme-v02.api.pki.goog.
+				return strings.ReplaceAll(s["directory"], "pki.goog", "googletrustservices")
+			}
+			return ""
+		},
 		Connect: func(s map[string]string) (any, error) { return connect(s, client) },
 	}
 }

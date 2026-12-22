@@ -122,7 +122,7 @@ func TestFind(t *testing.T) {
 	noName := func(context.Context, netip.Addr) string { return "" }
 	named := func(context.Context, netip.Addr) string { return "app.internal" }
 	find := func(port int, lookUp func(context.Context, netip.Addr) string) int {
-		found, _ := s.Find(context.Background(), netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port)), time.Second, lookUp)
+		found, _, _ := s.Find(context.Background(), netip.AddrPortFrom(netip.MustParseAddr("127.0.0.1"), uint16(port)), time.Second, lookUp)
 		return len(found)
 	}
 	ecdsa, rsa := ca.Issue(t, testcert.Options{Names: []string{"a.internal"}}), ca.Issue(t, testcert.Options{Names: []string{"a.internal"}, RSA: true})

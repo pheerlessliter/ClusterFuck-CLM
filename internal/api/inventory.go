@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -218,7 +219,10 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 		return nil, err
 	}
 	out.SameNames = list(sameNames)
-	out.Renewal, err = s.renewal(ctx, r.Id)
+	if out.Renewal, err = s.renewal(ctx, r.Id); err != nil {
+		return nil, err
+	}
+	out.Findings, err = s.findings(ctx, r.Id)
 	return GetCertificate200JSONResponse(out), err
 }
 
@@ -273,6 +277,13 @@ func (s *Server) ImportCertificates(ctx context.Context, r ImportCertificatesReq
 
 	out := ImportResult{CertificateIds: []uuid.UUID{}}
 	err = s.change(ctx, "certificate.imported", func(tx pgx.Tx) (string, map[string]any, error) {
+		var cas []*x509.Certificate
+		for _, c := range parsed {
+			cas = append(cas, c.X509)
+		}
+		if err := store.SaveCAs(ctx, tx, cas); err != nil {
+			return "", nil, err
+		}
 		for _, c := range parsed {
 			id, added, err := store.SaveCertificate(ctx, tx, c)
 			if err != nil {

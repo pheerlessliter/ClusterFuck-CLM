@@ -2,6 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
+import { CertificateFindings } from "./insights";
 import { OpenReplacements, ReplaceDialog } from "./replacements";
 import { OpenRequests, Renewal, RequestDialog, useIssuers } from "./requests";
 import { useMe } from "./session";
@@ -401,6 +402,8 @@ export function CertificatePage() {
           {c.notBefore ? `${formatDate(c.notBefore)} to ${formatDate(c.notAfter)}` : `Until ${formatDate(c.notAfter)}`}
         </small>
       </div>
+
+      <CertificateFindings items={detail.data.findings} />
 
       <div className="columns">
         <section>

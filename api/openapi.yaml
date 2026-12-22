@@ -17,6 +17,7 @@ security:
 tags:
   - name: Session
   - name: Certificates
+  - name: Insights
   - name: Locations
   - name: Domains
   - name: Requests
@@ -241,6 +242,111 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Issuer" } }
+        default: { $ref: "#/components/responses/Error" }
+  /insights:
+    get:
+      operationId: getInsights
+      tags: [Insights]
+      summary: The health of everything, in numbers
+      description: |
+        Counts the certificates that matter now. Left out are those that were
+        replaced, those that have ended or were revoked and are not seen anywhere,
+        and those without an owner that only the public logs know.
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Insights" }
+        default: { $ref: "#/components/responses/Error" }
+  /insights/findings:
+    get:
+      operationId: listFindings
+      tags: [Insights]
+      summary: What a check found, and why
+      description: |
+        The most urgent first. Without a check, this lists each certificate that is
+        not healthy once, with everything that counts against it.
+      x-min-role: viewer
+      parameters:
+        - name: check
+          in: query
+          schema: { $ref: "#/components/schemas/InsightCheckId" }
+        - name: q
+          in: query
+          description: Matches the name or issuer
+          schema: { type: string, maxLength: 200 }
+        - name: severity
+          in: query
+          schema: { $ref: "#/components/schemas/InsightSeverity" }
+        - name: ownerTeamId
+          in: query
+          description: Only certificates of this team
+          schema: { type: string, format: uuid }
+        - name: unowned
+          in: query
+          description: Only certificates without an owner
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FindingPage" }
+        default: { $ref: "#/components/responses/Error" }
+  /ca-reports:
+    get:
+      operationId: listCaReports
+      tags: [Insights]
+      summary: What was publicly reported about each CA
+      description: |
+        Read once a day from Mozilla's bug tracker, where CAs have to report their
+        own mistakes. The severity is not from there: this server sets it by the
+        labels of each report.
+      x-min-role: viewer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CaReports" }
+        default: { $ref: "#/components/responses/Error" }
+  /ca-incidents:
+    get:
+      operationId: listCaIncidents
+      tags: [Insights]
+      summary: Search the reports about CAs
+      description: The newest first.
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          description: Matches the CA, the title or the number of the bug
+          schema: { type: string, maxLength: 200 }
+        - name: ca
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: severity
+          in: query
+          schema: { $ref: "#/components/schemas/IncidentSeverity" }
+        - name: open
+          in: query
+          schema: { type: boolean }
+        - name: yours
+          in: query
+          description: Only CAs that you use
+          schema: { type: boolean }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CaIncidentPage" }
         default: { $ref: "#/components/responses/Error" }
   /replacements/preview:
     post:
@@ -1595,6 +1701,168 @@ components:
       properties:
         items: { type: array, items: { $ref: "#/components/schemas/Certificate" } }
         total: { type: integer }
+    InsightCheckId:
+      type: string
+      description: "`manual_rotation` lists what nothing is known to renew by itself. It is not a problem, so it is not among the checks of `/insights`"
+      enum: [expired, revoked, expiring, p256_ca, weak_crypto, platforms, hostnames, domains, integrations, chain_unknown, no_owner, not_seen, manual_rotation]
+    InsightSeverity:
+      type: string
+      description: "`info` is worth tidying up, but does not count against the health"
+      enum: [critical, warning, info]
+    InsightCheck:
+      type: object
+      required: [id, title, why, critical, warning, info]
+      properties:
+        id: { $ref: "#/components/schemas/InsightCheckId" }
+        title: { type: string }
+        why: { type: string, description: Why it matters }
+        critical: { type: integer }
+        warning: { type: integer }
+        info: { type: integer }
+    InsightHealth:
+      type: object
+      description: Each certificate counts once, for the worst that is known about it
+      required: [critical, warning, unknown, healthy]
+      properties:
+        critical: { type: integer }
+        warning: { type: integer }
+        unknown: { type: integer, description: "Nothing is known to be wrong, but its chain could not be checked" }
+        healthy: { type: integer }
+    Rotation:
+      type: object
+      description: What renews the certificates
+      required: [clm, platform, manual]
+      properties:
+        clm: { type: integer, description: An automatic workflow here }
+        platform: { type: integer, description: Every platform that serves it }
+        manual: { type: integer, description: Nothing that is known }
+    TeamRotation:
+      type: object
+      required: [teamId, team, rotation]
+      properties:
+        teamId: { type: string, format: uuid, nullable: true, description: Null for certificates without an owner }
+        team: { type: string, nullable: true }
+        rotation: { $ref: "#/components/schemas/Rotation" }
+    InsightDay:
+      type: object
+      required: [day, health, rotation]
+      properties:
+        day: { type: string, format: date }
+        health: { $ref: "#/components/schemas/InsightHealth" }
+        rotation: { $ref: "#/components/schemas/Rotation" }
+    InsightMonth:
+      type: object
+      required: [month, automatic, manual]
+      properties:
+        month: { type: string, format: date, description: Its first day }
+        automatic: { type: integer }
+        manual: { type: integer }
+    InsightCount:
+      type: object
+      required: [name, count]
+      properties:
+        name: { type: string, description: Empty if not known }
+        count: { type: integer }
+    Insights:
+      type: object
+      required: [total, onlyLogged, health, checks, rotation, teams, days, months, issuers, keyTypes, caWatch]
+      properties:
+        total: { type: integer }
+        onlyLogged: { type: integer, description: Certificates that are left out because only the public logs know them }
+        health: { $ref: "#/components/schemas/InsightHealth" }
+        checks: { type: array, items: { $ref: "#/components/schemas/InsightCheck" } }
+        rotation: { $ref: "#/components/schemas/Rotation" }
+        teams: { type: array, description: Those with the most to do first, items: { $ref: "#/components/schemas/TeamRotation" } }
+        days: { type: array, description: "The last year, as far as it was recorded", items: { $ref: "#/components/schemas/InsightDay" } }
+        months: { type: array, description: "When certificates end, for this month and the next 11", items: { $ref: "#/components/schemas/InsightMonth" } }
+        issuers: { type: array, items: { $ref: "#/components/schemas/InsightCount" } }
+        keyTypes: { type: array, items: { $ref: "#/components/schemas/InsightCount" } }
+        caWatch: { $ref: "#/components/schemas/CaWatch" }
+    Finding:
+      type: object
+      required: [kind, id, name, detail, severity, endsAt, issuer, owner, integration]
+      properties:
+        kind: { type: string, enum: [certificate, deployment, hostname, domain, integration] }
+        id: { type: string, format: uuid }
+        name: { type: string }
+        detail: { type: string, description: What is wrong }
+        severity: { $ref: "#/components/schemas/InsightSeverity" }
+        endsAt: { type: string, format: date-time, nullable: true }
+        issuer: { type: string, nullable: true, description: For a certificate. Empty if not known }
+        owner: { type: string, nullable: true }
+        integration: { type: string, nullable: true }
+    FindingPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Finding" } }
+        total: { type: integer }
+    CaReportState:
+      type: object
+      required: [enabled, updatedAt, problem]
+      properties:
+        enabled: { type: boolean, description: False if the server is set not to read reports }
+        updatedAt: { type: string, format: date-time, nullable: true }
+        problem: { type: string, description: "Why the last read failed, or empty" }
+    CaWatch:
+      type: object
+      description: Critical reports about CAs that you use, while they are open and for 90 days after
+      required: [state, cas, incidents, otherOpen]
+      properties:
+        state: { $ref: "#/components/schemas/CaReportState" }
+        cas: { type: array, items: { $ref: "#/components/schemas/UsedCa" } }
+        incidents: { type: array, items: { $ref: "#/components/schemas/CaIncident" } }
+        otherOpen: { type: integer, description: Open reports about these CAs that are less severe }
+    UsedCa:
+      type: object
+      required: [name, integrations, certificates]
+      properties:
+        name: { type: string }
+        integrations: { type: array, description: Connections to this CA, items: { type: string } }
+        certificates: { type: integer, description: How many of the certificates that insights count come from it }
+    IncidentSeverity:
+      type: string
+      enum: [critical, high, medium, low]
+    CaIncident:
+      type: object
+      required: [bug, url, ca, title, severity, topics, openedAt, closedAt]
+      properties:
+        bug: { type: integer }
+        url: { type: string }
+        ca: { type: string }
+        title: { type: string }
+        severity: { $ref: "#/components/schemas/IncidentSeverity" }
+        topics: { type: array, items: { type: string } }
+        openedAt: { type: string, format: date-time }
+        closedAt: { type: string, format: date-time, nullable: true }
+    CaIncidentPage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/CaIncident" } }
+        total: { type: integer }
+    CaReport:
+      type: object
+      required: [ca, used, total, open, lastYear, late, critical, high, medium, low, years]
+      properties:
+        ca: { type: string }
+        used: { allOf: [{ $ref: "#/components/schemas/UsedCa" }], nullable: true, description: Null if you do not use it }
+        total: { type: integer }
+        open: { type: integer }
+        lastYear: { type: integer, description: Opened in the last 12 months }
+        late: { type: integer, description: Reports of certificates that were revoked too late }
+        critical: { type: integer }
+        high: { type: integer }
+        medium: { type: integer }
+        low: { type: integer }
+        years: { type: array, description: How many were opened in each year of the list, items: { type: integer } }
+    CaReports:
+      type: object
+      required: [state, firstYear, cas]
+      properties:
+        state: { $ref: "#/components/schemas/CaReportState" }
+        firstYear: { type: integer, description: What the first number of each `years` stands for }
+        cas: { type: array, description: "Yours first, then those with the most reports", items: { $ref: "#/components/schemas/CaReport" } }
     CertificateSummary:
       type: object
       required: [total, expired, expiring, revoked, unowned, locationUnknown, locations, locationProblems, deployments, deploymentProblems]
@@ -1882,7 +2150,7 @@ components:
         inUse: { type: boolean, description: False if a platform only stores it and serves it nowhere }
     CertificateDetail:
       type: object
-      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, sameNames, canSetOwner, renewal]
+      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, sameNames, canSetOwner, renewal, findings]
       properties:
         certificate: { $ref: "#/components/schemas/Certificate" }
         subject: { type: string }
@@ -1893,6 +2161,18 @@ components:
         sameNames: { type: array, items: { $ref: "#/components/schemas/Certificate" }, description: "Other certificates for exactly the same names, in the order of a group" }
         canSetOwner: { type: boolean, description: Whether you may change the owning team }
         renewal: { $ref: "#/components/schemas/CertificateRenewal" }
+        findings:
+          type: array
+          description: What `/insights` has against it. Always empty for a certificate that is not counted there
+          items: { $ref: "#/components/schemas/CertificateFinding" }
+    CertificateFinding:
+      type: object
+      required: [check, title, severity, detail]
+      properties:
+        check: { $ref: "#/components/schemas/InsightCheckId" }
+        title: { type: string }
+        severity: { $ref: "#/components/schemas/InsightSeverity" }
+        detail: { type: string }
     ImportResult:
       type: object
       required: [added, alreadyKnown, certificateIds]
@@ -2190,6 +2470,11 @@ components:
                 minItems: 1
                 maxItems: 10
                 items: { type: string, maxLength: 100000, description: PEM }
+        authorities:
+          type: array
+          maxItems: 1000
+          description: Certificates of CAs that the servers sent along, as PEM. They complete the chains of the others
+          items: { type: string, maxLength: 100000 }
     AuditEvent:
       type: object
       required: [id, at, actor, action, target, detail]

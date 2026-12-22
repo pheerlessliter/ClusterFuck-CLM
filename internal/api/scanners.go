@@ -292,6 +292,21 @@ func readResults(in *ScanResults) ([]servedThere, error) {
 	return out, nil
 }
 
+// authorities leaves out what cannot be read, because it only completes chains.
+func authorities(in *ScanResults) (out []*x509.Certificate) {
+	if in.Authorities == nil {
+		return nil
+	}
+	for _, text := range *in.Authorities {
+		if block, _ := pem.Decode([]byte(text)); block != nil {
+			if c, err := x509.ParseCertificate(block.Bytes); err == nil {
+				out = append(out, c)
+			}
+		}
+	}
+	return out
+}
+
 func (s *Server) ReportScan(ctx context.Context, r ReportScanRequestObject) (ReportScanResponseObject, error) {
 	servers, err := readResults(r.Body)
 	if err != nil {
@@ -317,6 +332,9 @@ func (s *Server) ReportScan(ctx context.Context, r ReportScanRequestObject) (Rep
 		}
 		if r.Body.Position > plan.Size() {
 			return problem(http.StatusBadRequest, "invalid_results", "The position is past the end of the scan")
+		}
+		if err := store.SaveCAs(ctx, tx, authorities(r.Body)); err != nil {
+			return err
 		}
 		ids, err := saveFound(ctx, tx, servers, in.Adds)
 		if err != nil {

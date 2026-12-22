@@ -18,7 +18,8 @@ export function Hostnames() {
   const me = useMe();
   const canEdit = atLeast(me.role, "member");
   const [adding, setAdding] = useState(false);
-  const [q, setQ] = useState("");
+  const [params] = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
   const [problem, setProblem] = useState(false);
   const [offset, setOffset] = useState(0);
   const query = { q: q || undefined, problem: problem || undefined, limit, offset };

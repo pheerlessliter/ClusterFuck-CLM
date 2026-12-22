@@ -48,6 +48,7 @@ func (f *fakeCA) set(change func()) {
 func (f *fakeCA) kind() integrations.Kind {
 	return integrations.Kind{
 		ID: "fake", Name: "Fake CA",
+		CA: func(map[string]string) string { return "IdenTrust" },
 		Fields: []integrations.Field{
 			{Name: "region", Label: "Region", Options: []string{"us", "eu"}},
 			{Name: "key", Label: "Key", Secret: true},

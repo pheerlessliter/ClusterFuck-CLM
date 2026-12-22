@@ -5,6 +5,7 @@ import { BrowserRouter, NavLink, Route, Routes } from "react-router";
 import { Account, Activity, People } from "./access";
 import { atLeast, queryClient } from "./api";
 import { Hostnames, Platforms, Scanned } from "./locations";
+import { CaReports, Findings, Insights } from "./insights";
 import { Domains, Integrations } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
 import { ReplacementPage } from "./replacements";
@@ -38,6 +39,7 @@ function App() {
           <NavLink to="/" end>
             Certificates
           </NavLink>
+          <NavLink to="/insights">Insights</NavLink>
           <NavLink to="/locations">Locations</NavLink>
           <NavLink to="/domains">Domains</NavLink>
           <NavLink to="/workflows">Workflows</NavLink>
@@ -57,6 +59,9 @@ function App() {
         <Route path="/" element={<Inventory />} />
         <Route path="/certificates/:id" element={<CertificatePage />} />
         <Route path="/replacements/:id" element={<ReplacementPage />} />
+        <Route path="/insights" element={<Insights />} />
+        <Route path="/insights/findings" element={<Findings />} />
+        <Route path="/insights/cas" element={<CaReports />} />
         <Route path="/locations" element={<Hostnames />} />
         <Route path="/locations/platforms" element={<Platforms />} />
         <Route path="/locations/scanned" element={<Scanned />} />

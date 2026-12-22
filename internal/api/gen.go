@@ -164,6 +164,129 @@ func (e DomainStatus) Valid() bool {
 	}
 }
 
+// Defines values for FindingKind.
+const (
+	FindingKindCertificate FindingKind = "certificate"
+	FindingKindDeployment  FindingKind = "deployment"
+	FindingKindDomain      FindingKind = "domain"
+	FindingKindHostname    FindingKind = "hostname"
+	FindingKindIntegration FindingKind = "integration"
+)
+
+// Valid indicates whether the value is a known member of the FindingKind enum.
+func (e FindingKind) Valid() bool {
+	switch e {
+	case FindingKindCertificate:
+		return true
+	case FindingKindDeployment:
+		return true
+	case FindingKindDomain:
+		return true
+	case FindingKindHostname:
+		return true
+	case FindingKindIntegration:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IncidentSeverity.
+const (
+	IncidentSeverityCritical IncidentSeverity = "critical"
+	IncidentSeverityHigh     IncidentSeverity = "high"
+	IncidentSeverityLow      IncidentSeverity = "low"
+	IncidentSeverityMedium   IncidentSeverity = "medium"
+)
+
+// Valid indicates whether the value is a known member of the IncidentSeverity enum.
+func (e IncidentSeverity) Valid() bool {
+	switch e {
+	case IncidentSeverityCritical:
+		return true
+	case IncidentSeverityHigh:
+		return true
+	case IncidentSeverityLow:
+		return true
+	case IncidentSeverityMedium:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InsightCheckId.
+const (
+	InsightCheckIdChainUnknown   InsightCheckId = "chain_unknown"
+	InsightCheckIdDomains        InsightCheckId = "domains"
+	InsightCheckIdExpired        InsightCheckId = "expired"
+	InsightCheckIdExpiring       InsightCheckId = "expiring"
+	InsightCheckIdHostnames      InsightCheckId = "hostnames"
+	InsightCheckIdIntegrations   InsightCheckId = "integrations"
+	InsightCheckIdManualRotation InsightCheckId = "manual_rotation"
+	InsightCheckIdNoOwner        InsightCheckId = "no_owner"
+	InsightCheckIdNotSeen        InsightCheckId = "not_seen"
+	InsightCheckIdP256Ca         InsightCheckId = "p256_ca"
+	InsightCheckIdPlatforms      InsightCheckId = "platforms"
+	InsightCheckIdRevoked        InsightCheckId = "revoked"
+	InsightCheckIdWeakCrypto     InsightCheckId = "weak_crypto"
+)
+
+// Valid indicates whether the value is a known member of the InsightCheckId enum.
+func (e InsightCheckId) Valid() bool {
+	switch e {
+	case InsightCheckIdChainUnknown:
+		return true
+	case InsightCheckIdDomains:
+		return true
+	case InsightCheckIdExpired:
+		return true
+	case InsightCheckIdExpiring:
+		return true
+	case InsightCheckIdHostnames:
+		return true
+	case InsightCheckIdIntegrations:
+		return true
+	case InsightCheckIdManualRotation:
+		return true
+	case InsightCheckIdNoOwner:
+		return true
+	case InsightCheckIdNotSeen:
+		return true
+	case InsightCheckIdP256Ca:
+		return true
+	case InsightCheckIdPlatforms:
+		return true
+	case InsightCheckIdRevoked:
+		return true
+	case InsightCheckIdWeakCrypto:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for InsightSeverity.
+const (
+	InsightSeverityCritical InsightSeverity = "critical"
+	InsightSeverityInfo     InsightSeverity = "info"
+	InsightSeverityWarning  InsightSeverity = "warning"
+)
+
+// Valid indicates whether the value is a known member of the InsightSeverity enum.
+func (e InsightSeverity) Valid() bool {
+	switch e {
+	case InsightSeverityCritical:
+		return true
+	case InsightSeverityInfo:
+		return true
+	case InsightSeverityWarning:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JobStatus.
 const (
 	JobStatusFailed    JobStatus = "failed"
@@ -557,6 +680,77 @@ type AuditPage struct {
 	Total int          `json:"total"`
 }
 
+// CaIncident defines model for CaIncident.
+type CaIncident struct {
+	Bug      int              `json:"bug"`
+	Ca       string           `json:"ca"`
+	ClosedAt *time.Time       `json:"closedAt"`
+	OpenedAt time.Time        `json:"openedAt"`
+	Severity IncidentSeverity `json:"severity"`
+	Title    string           `json:"title"`
+	Topics   []string         `json:"topics"`
+	Url      string           `json:"url"`
+}
+
+// CaIncidentPage defines model for CaIncidentPage.
+type CaIncidentPage struct {
+	Items []CaIncident `json:"items"`
+	Total int          `json:"total"`
+}
+
+// CaReport defines model for CaReport.
+type CaReport struct {
+	Ca       string `json:"ca"`
+	Critical int    `json:"critical"`
+	High     int    `json:"high"`
+
+	// LastYear Opened in the last 12 months
+	LastYear int `json:"lastYear"`
+
+	// Late Reports of certificates that were revoked too late
+	Late   int `json:"late"`
+	Low    int `json:"low"`
+	Medium int `json:"medium"`
+	Open   int `json:"open"`
+	Total  int `json:"total"`
+
+	// Used Null if you do not use it
+	Used *UsedCa `json:"used"`
+
+	// Years How many were opened in each year of the list
+	Years []int `json:"years"`
+}
+
+// CaReportState defines model for CaReportState.
+type CaReportState struct {
+	// Enabled False if the server is set not to read reports
+	Enabled bool `json:"enabled"`
+
+	// Problem Why the last read failed, or empty
+	Problem   string     `json:"problem"`
+	UpdatedAt *time.Time `json:"updatedAt"`
+}
+
+// CaReports defines model for CaReports.
+type CaReports struct {
+	// Cas Yours first, then those with the most reports
+	Cas []CaReport `json:"cas"`
+
+	// FirstYear What the first number of each `years` stands for
+	FirstYear int           `json:"firstYear"`
+	State     CaReportState `json:"state"`
+}
+
+// CaWatch Critical reports about CAs that you use, while they are open and for 90 days after
+type CaWatch struct {
+	Cas       []UsedCa     `json:"cas"`
+	Incidents []CaIncident `json:"incidents"`
+
+	// OtherOpen Open reports about these CAs that are less severe
+	OtherOpen int           `json:"otherOpen"`
+	State     CaReportState `json:"state"`
+}
+
 // Certificate defines model for Certificate.
 type Certificate struct {
 	DnsNames  []string           `json:"dnsNames"`
@@ -596,17 +790,31 @@ type Certificate struct {
 // CertificateDetail defines model for CertificateDetail.
 type CertificateDetail struct {
 	// CanSetOwner Whether you may change the owning team
-	CanSetOwner bool               `json:"canSetOwner"`
-	Certificate Certificate        `json:"certificate"`
-	Pem         string             `json:"pem"`
-	Renewal     CertificateRenewal `json:"renewal"`
-	RevokedAt   *time.Time         `json:"revokedAt"`
+	CanSetOwner bool        `json:"canSetOwner"`
+	Certificate Certificate `json:"certificate"`
+
+	// Findings What `/insights` has against it. Always empty for a certificate that is not counted there
+	Findings  []CertificateFinding `json:"findings"`
+	Pem       string               `json:"pem"`
+	Renewal   CertificateRenewal   `json:"renewal"`
+	RevokedAt *time.Time           `json:"revokedAt"`
 
 	// SameNames Other certificates for exactly the same names, in the order of a group
 	SameNames          []Certificate `json:"sameNames"`
 	Sightings          []Sighting    `json:"sightings"`
 	SignatureAlgorithm string        `json:"signatureAlgorithm"`
 	Subject            string        `json:"subject"`
+}
+
+// CertificateFinding defines model for CertificateFinding.
+type CertificateFinding struct {
+	// Check `manual_rotation` lists what nothing is known to renew by itself. It is not a problem, so it is not among the checks of `/insights`
+	Check  InsightCheckId `json:"check"`
+	Detail string         `json:"detail"`
+
+	// Severity `info` is worth tidying up, but does not count against the health
+	Severity InsightSeverity `json:"severity"`
+	Title    string          `json:"title"`
 }
 
 // CertificateGroup defines model for CertificateGroup.
@@ -866,6 +1074,33 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+// Finding defines model for Finding.
+type Finding struct {
+	// Detail What is wrong
+	Detail      string             `json:"detail"`
+	EndsAt      *time.Time         `json:"endsAt"`
+	Id          openapi_types.UUID `json:"id"`
+	Integration *string            `json:"integration"`
+
+	// Issuer For a certificate. Empty if not known
+	Issuer *string     `json:"issuer"`
+	Kind   FindingKind `json:"kind"`
+	Name   string      `json:"name"`
+	Owner  *string     `json:"owner"`
+
+	// Severity `info` is worth tidying up, but does not count against the health
+	Severity InsightSeverity `json:"severity"`
+}
+
+// FindingKind defines model for Finding.Kind.
+type FindingKind string
+
+// FindingPage defines model for FindingPage.
+type FindingPage struct {
+	Items []Finding `json:"items"`
+	Total int       `json:"total"`
+}
+
 // GroupNames defines model for GroupNames.
 type GroupNames = []string
 
@@ -874,6 +1109,95 @@ type ImportResult struct {
 	Added          int                  `json:"added"`
 	AlreadyKnown   int                  `json:"alreadyKnown"`
 	CertificateIds []openapi_types.UUID `json:"certificateIds"`
+}
+
+// IncidentSeverity defines model for IncidentSeverity.
+type IncidentSeverity string
+
+// InsightCheck defines model for InsightCheck.
+type InsightCheck struct {
+	Critical int `json:"critical"`
+
+	// Id `manual_rotation` lists what nothing is known to renew by itself. It is not a problem, so it is not among the checks of `/insights`
+	Id      InsightCheckId `json:"id"`
+	Info    int            `json:"info"`
+	Title   string         `json:"title"`
+	Warning int            `json:"warning"`
+
+	// Why Why it matters
+	Why string `json:"why"`
+}
+
+// InsightCheckId `manual_rotation` lists what nothing is known to renew by itself. It is not a problem, so it is not among the checks of `/insights`
+type InsightCheckId string
+
+// InsightCount defines model for InsightCount.
+type InsightCount struct {
+	Count int `json:"count"`
+
+	// Name Empty if not known
+	Name string `json:"name"`
+}
+
+// InsightDay defines model for InsightDay.
+type InsightDay struct {
+	Day openapi_types.Date `json:"day"`
+
+	// Health Each certificate counts once, for the worst that is known about it
+	Health InsightHealth `json:"health"`
+
+	// Rotation What renews the certificates
+	Rotation Rotation `json:"rotation"`
+}
+
+// InsightHealth Each certificate counts once, for the worst that is known about it
+type InsightHealth struct {
+	Critical int `json:"critical"`
+	Healthy  int `json:"healthy"`
+
+	// Unknown Nothing is known to be wrong, but its chain could not be checked
+	Unknown int `json:"unknown"`
+	Warning int `json:"warning"`
+}
+
+// InsightMonth defines model for InsightMonth.
+type InsightMonth struct {
+	Automatic int `json:"automatic"`
+	Manual    int `json:"manual"`
+
+	// Month Its first day
+	Month openapi_types.Date `json:"month"`
+}
+
+// InsightSeverity `info` is worth tidying up, but does not count against the health
+type InsightSeverity string
+
+// Insights defines model for Insights.
+type Insights struct {
+	// CaWatch Critical reports about CAs that you use, while they are open and for 90 days after
+	CaWatch CaWatch        `json:"caWatch"`
+	Checks  []InsightCheck `json:"checks"`
+
+	// Days The last year, as far as it was recorded
+	Days []InsightDay `json:"days"`
+
+	// Health Each certificate counts once, for the worst that is known about it
+	Health   InsightHealth  `json:"health"`
+	Issuers  []InsightCount `json:"issuers"`
+	KeyTypes []InsightCount `json:"keyTypes"`
+
+	// Months When certificates end, for this month and the next 11
+	Months []InsightMonth `json:"months"`
+
+	// OnlyLogged Certificates that are left out because only the public logs know them
+	OnlyLogged int `json:"onlyLogged"`
+
+	// Rotation What renews the certificates
+	Rotation Rotation `json:"rotation"`
+
+	// Teams Those with the most to do first
+	Teams []TeamRotation `json:"teams"`
+	Total int            `json:"total"`
 }
 
 // Integration defines model for Integration.
@@ -1279,8 +1603,23 @@ type RoleGroupsInput struct {
 	Operator GroupNames `json:"operator"`
 }
 
+// Rotation What renews the certificates
+type Rotation struct {
+	// Clm An automatic workflow here
+	Clm int `json:"clm"`
+
+	// Manual Nothing that is known
+	Manual int `json:"manual"`
+
+	// Platform Every platform that serves it
+	Platform int `json:"platform"`
+}
+
 // ScanResults defines model for ScanResults.
 type ScanResults struct {
+	// Authorities Certificates of CAs that the servers sent along, as PEM. They complete the chains of the others
+	Authorities *[]string `json:"authorities,omitempty"`
+
 	// Position Everything before this has been tried and reported
 	Position int64              `json:"position"`
 	ScanId   openapi_types.UUID `json:"scanId"`
@@ -1483,6 +1822,26 @@ type TeamRef struct {
 	Name string             `json:"name"`
 }
 
+// TeamRotation defines model for TeamRotation.
+type TeamRotation struct {
+	// Rotation What renews the certificates
+	Rotation Rotation `json:"rotation"`
+	Team     *string  `json:"team"`
+
+	// TeamId Null for certificates without an owner
+	TeamId *openapi_types.UUID `json:"teamId"`
+}
+
+// UsedCa defines model for UsedCa.
+type UsedCa struct {
+	// Certificates How many of the certificates that insights count come from it
+	Certificates int `json:"certificates"`
+
+	// Integrations Connections to this CA
+	Integrations []string `json:"integrations"`
+	Name         string   `json:"name"`
+}
+
 // User defines model for User.
 type User struct {
 	CreatedAt   time.Time `json:"createdAt"`
@@ -1604,6 +1963,20 @@ type Offset = int
 
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
+	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListCaIncidentsParams defines parameters for ListCaIncidents.
+type ListCaIncidentsParams struct {
+	// Q Matches the CA, the title or the number of the bug
+	Q        *string           `form:"q,omitempty" json:"q,omitempty"`
+	Ca       *string           `form:"ca,omitempty" json:"ca,omitempty"`
+	Severity *IncidentSeverity `form:"severity,omitempty" json:"severity,omitempty"`
+	Open     *bool             `form:"open,omitempty" json:"open,omitempty"`
+
+	// Yours Only CAs that you use
+	Yours  *bool   `form:"yours,omitempty" json:"yours,omitempty"`
 	Limit  *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 }
@@ -1732,6 +2105,23 @@ type ListDomainsParams struct {
 
 // ListDomainsParamsStatus defines parameters for ListDomains.
 type ListDomainsParamsStatus string
+
+// ListFindingsParams defines parameters for ListFindings.
+type ListFindingsParams struct {
+	Check *InsightCheckId `form:"check,omitempty" json:"check,omitempty"`
+
+	// Q Matches the name or issuer
+	Q        *string          `form:"q,omitempty" json:"q,omitempty"`
+	Severity *InsightSeverity `form:"severity,omitempty" json:"severity,omitempty"`
+
+	// OwnerTeamId Only certificates of this team
+	OwnerTeamId *openapi_types.UUID `form:"ownerTeamId,omitempty" json:"ownerTeamId,omitempty"`
+
+	// Unowned Only certificates without an owner
+	Unowned *bool   `form:"unowned,omitempty" json:"unowned,omitempty"`
+	Limit   *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset  *Offset `form:"offset,omitempty" json:"offset,omitempty"`
+}
 
 // CreateIntegrationJSONBody defines body for CreateIntegration for application/json ContentType.
 type CreateIntegrationJSONBody struct {
@@ -1984,6 +2374,12 @@ type ServerInterface interface {
 	// ListAuditEvents Audit log, newest first
 	// (GET /audit)
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, params ListAuditEventsParams)
+	// ListCaIncidents Search the reports about CAs
+	// (GET /ca-incidents)
+	ListCaIncidents(w http.ResponseWriter, r *http.Request, params ListCaIncidentsParams)
+	// ListCaReports What was publicly reported about each CA
+	// (GET /ca-reports)
+	ListCaReports(w http.ResponseWriter, r *http.Request)
 	// ListCertificateRequests List certificate requests, newest first
 	// (GET /certificate-requests)
 	ListCertificateRequests(w http.ResponseWriter, r *http.Request, params ListCertificateRequestsParams)
@@ -2032,6 +2428,12 @@ type ServerInterface interface {
 	// ListDomains List domain validations, soonest to end first
 	// (GET /domains)
 	ListDomains(w http.ResponseWriter, r *http.Request, params ListDomainsParams)
+	// GetInsights The health of everything, in numbers
+	// (GET /insights)
+	GetInsights(w http.ResponseWriter, r *http.Request)
+	// ListFindings What a check found, and why
+	// (GET /insights/findings)
+	ListFindings(w http.ResponseWriter, r *http.Request, params ListFindingsParams)
 	// ListIntegrationKinds Systems that can be connected, and the settings each needs
 	// (GET /integration-kinds)
 	ListIntegrationKinds(w http.ResponseWriter, r *http.Request)
@@ -2236,6 +2638,131 @@ func (siw *ServerInterfaceWrapper) ListAuditEvents(w http.ResponseWriter, r *htt
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListAuditEvents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCaIncidents operation middleware
+func (siw *ServerInterfaceWrapper) ListCaIncidents(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCaIncidentsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ca" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ca", r.URL.Query(), &params.Ca, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ca"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ca", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "severity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "severity", r.URL.Query(), &params.Severity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "severity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "severity", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "open" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "open", r.URL.Query(), &params.Open, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "open"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "open", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "yours" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "yours", r.URL.Query(), &params.Yours, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "yours"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "yours", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCaIncidents(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCaReports operation middleware
+func (siw *ServerInterfaceWrapper) ListCaReports(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCaReports(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2965,6 +3492,131 @@ func (siw *ServerInterfaceWrapper) ListDomains(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListDomains(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetInsights operation middleware
+func (siw *ServerInterfaceWrapper) GetInsights(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetInsights(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListFindings operation middleware
+func (siw *ServerInterfaceWrapper) ListFindings(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListFindingsParams
+
+	// ------------- Optional query parameter "check" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "check", r.URL.Query(), &params.Check, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "check"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "check", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "severity" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "severity", r.URL.Query(), &params.Severity, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "severity"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "severity", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "ownerTeamId" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ownerTeamId", r.URL.Query(), &params.OwnerTeamId, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ownerTeamId"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ownerTeamId", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unowned" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unowned", r.URL.Query(), &params.Unowned, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unowned"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unowned", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFindings(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -4325,6 +4977,10 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/groups", wrapper.ListCertificateGroups)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/summary", wrapper.GetCertificateSummary)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/certificates/issuers", wrapper.ListIssuers)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/insights", wrapper.GetInsights)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/insights/findings", wrapper.ListFindings)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ca-reports", wrapper.ListCaReports)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/ca-incidents", wrapper.ListCaIncidents)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements/preview", wrapper.PreviewReplacement)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/replacements", wrapper.ListReplacements)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/replacements", wrapper.StartReplacement)
@@ -4416,6 +5072,83 @@ type ListAuditEventsdefaultJSONResponse struct {
 }
 
 func (response ListAuditEventsdefaultJSONResponse) VisitListAuditEventsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCaIncidentsRequestObject struct {
+	Params ListCaIncidentsParams
+}
+
+type ListCaIncidentsResponseObject interface {
+	VisitListCaIncidentsResponse(w http.ResponseWriter) error
+}
+
+type ListCaIncidents200JSONResponse CaIncidentPage
+
+func (response ListCaIncidents200JSONResponse) VisitListCaIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCaIncidentsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListCaIncidentsdefaultJSONResponse) VisitListCaIncidentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCaReportsRequestObject struct {
+}
+
+type ListCaReportsResponseObject interface {
+	VisitListCaReportsResponse(w http.ResponseWriter) error
+}
+
+type ListCaReports200JSONResponse CaReports
+
+func (response ListCaReports200JSONResponse) VisitListCaReportsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCaReportsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListCaReportsdefaultJSONResponse) VisitListCaReportsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -5031,6 +5764,83 @@ type ListDomainsdefaultJSONResponse struct {
 }
 
 func (response ListDomainsdefaultJSONResponse) VisitListDomainsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInsightsRequestObject struct {
+}
+
+type GetInsightsResponseObject interface {
+	VisitGetInsightsResponse(w http.ResponseWriter) error
+}
+
+type GetInsights200JSONResponse Insights
+
+func (response GetInsights200JSONResponse) VisitGetInsightsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetInsightsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetInsightsdefaultJSONResponse) VisitGetInsightsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFindingsRequestObject struct {
+	Params ListFindingsParams
+}
+
+type ListFindingsResponseObject interface {
+	VisitListFindingsResponse(w http.ResponseWriter) error
+}
+
+type ListFindings200JSONResponse FindingPage
+
+func (response ListFindings200JSONResponse) VisitListFindingsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFindingsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListFindingsdefaultJSONResponse) VisitListFindingsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -7036,6 +7846,12 @@ type StrictServerInterface interface {
 	// ListAuditEvents Audit log, newest first
 	// (GET /audit)
 	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
+	// ListCaIncidents Search the reports about CAs
+	// (GET /ca-incidents)
+	ListCaIncidents(ctx context.Context, request ListCaIncidentsRequestObject) (ListCaIncidentsResponseObject, error)
+	// ListCaReports What was publicly reported about each CA
+	// (GET /ca-reports)
+	ListCaReports(ctx context.Context, request ListCaReportsRequestObject) (ListCaReportsResponseObject, error)
 	// ListCertificateRequests List certificate requests, newest first
 	// (GET /certificate-requests)
 	ListCertificateRequests(ctx context.Context, request ListCertificateRequestsRequestObject) (ListCertificateRequestsResponseObject, error)
@@ -7084,6 +7900,12 @@ type StrictServerInterface interface {
 	// ListDomains List domain validations, soonest to end first
 	// (GET /domains)
 	ListDomains(ctx context.Context, request ListDomainsRequestObject) (ListDomainsResponseObject, error)
+	// GetInsights The health of everything, in numbers
+	// (GET /insights)
+	GetInsights(ctx context.Context, request GetInsightsRequestObject) (GetInsightsResponseObject, error)
+	// ListFindings What a check found, and why
+	// (GET /insights/findings)
+	ListFindings(ctx context.Context, request ListFindingsRequestObject) (ListFindingsResponseObject, error)
 	// ListIntegrationKinds Systems that can be connected, and the settings each needs
 	// (GET /integration-kinds)
 	ListIntegrationKinds(ctx context.Context, request ListIntegrationKindsRequestObject) (ListIntegrationKindsResponseObject, error)
@@ -7303,6 +8125,56 @@ func (sh *strictHandler) ListAuditEvents(w http.ResponseWriter, r *http.Request,
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListAuditEventsResponseObject); ok {
 		if err := validResponse.VisitListAuditEventsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCaIncidents operation middleware
+func (sh *strictHandler) ListCaIncidents(w http.ResponseWriter, r *http.Request, params ListCaIncidentsParams) {
+	var request ListCaIncidentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCaIncidents(ctx, request.(ListCaIncidentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCaIncidents")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCaIncidentsResponseObject); ok {
+		if err := validResponse.VisitListCaIncidentsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCaReports operation middleware
+func (sh *strictHandler) ListCaReports(w http.ResponseWriter, r *http.Request) {
+	var request ListCaReportsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCaReports(ctx, request.(ListCaReportsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCaReports")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCaReportsResponseObject); ok {
+		if err := validResponse.VisitListCaReportsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7755,6 +8627,56 @@ func (sh *strictHandler) ListDomains(w http.ResponseWriter, r *http.Request, par
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListDomainsResponseObject); ok {
 		if err := validResponse.VisitListDomainsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetInsights operation middleware
+func (sh *strictHandler) GetInsights(w http.ResponseWriter, r *http.Request) {
+	var request GetInsightsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetInsights(ctx, request.(GetInsightsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetInsights")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetInsightsResponseObject); ok {
+		if err := validResponse.VisitGetInsightsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListFindings operation middleware
+func (sh *strictHandler) ListFindings(w http.ResponseWriter, r *http.Request, params ListFindingsParams) {
+	var request ListFindingsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListFindings(ctx, request.(ListFindingsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFindings")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFindingsResponseObject); ok {
+		if err := validResponse.VisitListFindingsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

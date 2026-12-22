@@ -31,6 +31,7 @@ const skipApproval = "Skip it, because requests are approved here"
 var Kind = integrations.Kind{
 	ID:          "digicert",
 	Name:        "DigiCert",
+	CA:          func(map[string]string) string { return "DigiCert" },
 	Description: "Reads issued certificates, revocations and domain validation dates from CertCentral. Can also request and renew certificates.",
 	Permissions: []integrations.Permission{
 		{Name: "API key restricted to View Only", Why: "Reads orders, certificates and domains."},

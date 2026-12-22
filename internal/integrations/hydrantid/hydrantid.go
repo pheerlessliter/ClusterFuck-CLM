@@ -26,6 +26,7 @@ var servers = map[string]string{
 var Kind = integrations.Kind{
 	ID:          "hydrantid",
 	Name:        "HydrantID",
+	CA:          func(map[string]string) string { return "IdenTrust" },
 	Description: "Reads issued certificates, revocations and domain validation dates. Can also request and renew certificates.",
 	Permissions: []integrations.Permission{
 		{Name: "View certificates and domains", Why: "The key can do what its user can, so use a user who can only read."},

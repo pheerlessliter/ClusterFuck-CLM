@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,8 @@ type results struct {
 	ScanID   string   `json:"scanId"`
 	Position int64    `json:"position"`
 	Servers  []server `json:"servers"`
+	// Authorities are the CA certificates that the servers sent along.
+	Authorities []string `json:"authorities"`
 }
 
 type server struct {
@@ -65,6 +68,9 @@ type server struct {
 
 // maxServers is how many fit in one report.
 const maxServers = 200
+
+// maxAuthorities is how many CA certificates fit next to them.
+const maxAuthorities = 200
 
 const maxWait = time.Minute
 
@@ -123,18 +129,18 @@ func (s *Scanner) scan(ctx context.Context, a *assignment) error {
 	total := 0
 	for at := a.Position; at < a.Size; {
 		end := min(a.Size, at+step)
-		found := s.look(ctx, plan, at, end, a.PerSecond, names)
+		found, cas := s.look(ctx, plan, at, end, a.PerSecond, names)
 		if ctx.Err() != nil {
 			return nil
 		}
 		total += len(found)
 		for len(found) > maxServers {
-			if ended, err := s.report(ctx, results{a.ID, at, found[:maxServers]}); ended || err != nil {
+			if ended, err := s.report(ctx, results{ScanID: a.ID, Position: at, Servers: found[:maxServers]}); ended || err != nil {
 				return err
 			}
 			found = found[maxServers:]
 		}
-		if ended, err := s.report(ctx, results{a.ID, end, found}); ended || err != nil {
+		if ended, err := s.report(ctx, results{a.ID, end, found, cas}); ended || err != nil {
 			return err
 		}
 		at = end
@@ -168,10 +174,10 @@ func (s *Scanner) report(ctx context.Context, r results) (ended bool, err error)
 }
 
 // look tries a part of the plan, starting perSecond connections a second.
-func (s *Scanner) look(ctx context.Context, plan *netscan.Plan, from, to int64, perSecond int, names *resolver) []server {
+func (s *Scanner) look(ctx context.Context, plan *netscan.Plan, from, to int64, perSecond int, names *resolver) (found []server, cas []string) {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	found := []server{}
+	found, cas = []server{}, []string{}
 	pace := time.Second / time.Duration(perSecond)
 	start := time.Now()
 	for i := from; i < to && ctx.Err() == nil; i++ {
@@ -180,7 +186,7 @@ func (s *Scanner) look(ctx context.Context, plan *netscan.Plan, from, to int64, 
 		}
 		address := plan.At(i)
 		wg.Go(func() {
-			certificates, name := s.Probe.Find(ctx, address, s.Connect, names.name)
+			certificates, sent, name := s.Probe.Find(ctx, address, s.Connect, names.name)
 			if len(certificates) == 0 {
 				return
 			}
@@ -190,11 +196,17 @@ func (s *Scanner) look(ctx context.Context, plan *netscan.Plan, from, to int64, 
 			}
 			mu.Lock()
 			defer mu.Unlock()
+			for _, c := range sent {
+				// Many servers send the same ones.
+				if text := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: c.Raw})); c.IsCA && len(cas) < maxAuthorities && !slices.Contains(cas, text) {
+					cas = append(cas, text)
+				}
+			}
 			found = append(found, out)
 		})
 	}
 	wg.Wait()
-	return found
+	return found, cas
 }
 
 // resolver remembers names during one scan.

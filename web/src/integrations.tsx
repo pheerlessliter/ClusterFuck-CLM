@@ -1,5 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
+import { useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, every, formatDate, fromNow, intervals, Pager } from "./ui";
@@ -307,7 +308,8 @@ const statusLabel = { valid: "Valid", expiring: "Expiring", expired: "Expired", 
 type Status = keyof typeof statusLabel;
 
 export function Domains() {
-  const [q, setQ] = useState("");
+  const [params] = useSearchParams();
+  const [q, setQ] = useState(params.get("q") ?? "");
   const [status, setStatus] = useState<Status | "">("");
   const [offset, setOffset] = useState(0);
   const query = { q: q || undefined, status: status || undefined, limit, offset };

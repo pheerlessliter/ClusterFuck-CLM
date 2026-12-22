@@ -221,6 +221,13 @@ func (w *Worker) collect(ctx context.Context, j job, r request) error {
 				id, r.Integration, p.CertificateID); err != nil {
 				return err
 			}
+			if cas, err := certs.ParsePEM([]byte(chain)); err == nil {
+				for _, c := range cas {
+					if err := store.SaveCAs(ctx, tx, []*x509.Certificate{c.X509}); err != nil {
+						return err
+					}
+				}
+			}
 			if _, err := tx.Exec(ctx, `UPDATE certificate_requests SET chain = $2 WHERE id = $1`, r.ID, chain); err != nil {
 				return err
 			}

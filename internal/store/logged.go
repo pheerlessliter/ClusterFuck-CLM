@@ -32,10 +32,12 @@ func SavePrecertificate(ctx context.Context, tx pgx.Tx, c *certs.Certificate) (i
 	}
 	err = tx.QueryRow(ctx, `
 		INSERT INTO certificates (reported_key, name, dns_names, name_key, subject, issuer, serial,
-		                          not_before, not_after, key_type, signature_algorithm, pem, public_key)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '', $12) RETURNING id`,
+		                          not_before, not_after, key_type, signature_algorithm, pem, public_key,
+		                          issuer_hash, authority_key, ca_url)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, '', $12, $13, $14, $15) RETURNING id`,
 		"log/"+c.SHA256, c.Name, c.DNSNames, c.NameKey, c.Subject, c.Issuer, c.Serial,
-		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PublicKey).Scan(&id)
+		c.NotBefore, c.NotAfter, c.KeyType, c.SignatureAlgorithm, c.PublicKey,
+		c.IssuerHash, c.AuthorityKey, c.CAURL).Scan(&id)
 	if err != nil {
 		return id, err
 	}
@@ -46,10 +48,12 @@ func SavePrecertificate(ctx context.Context, tx pgx.Tx, c *certs.Certificate) (i
 // certificate itself. It returns pgx.ErrNoRows if there is nothing to complete.
 func completePrecertificate(ctx context.Context, q Querier, c *certs.Certificate) (id uuid.UUID, err error) {
 	err = q.QueryRow(ctx, `
-		UPDATE certificates SET sha256 = $4, reported_key = NULL, pem = $5, name_key = $6, issuer = $7
+		UPDATE certificates SET sha256 = $4, reported_key = NULL, pem = $5, name_key = $6, issuer = $7,
+			issuer_hash = $8, authority_key = $9, ca_url = $10, ca_sha256 = NULL
 		WHERE id = (SELECT id FROM certificates WHERE `+sameIssuance+` AND sha256 IS NULL AND public_key IS NOT NULL ORDER BY id LIMIT 1)
 			AND NOT EXISTS (SELECT 1 FROM certificates WHERE sha256 = $4)
-		RETURNING id`, c.Serial, c.NotAfter, c.PublicKey, c.SHA256, c.PEM, c.NameKey, c.Issuer).Scan(&id)
+		RETURNING id`, c.Serial, c.NotAfter, c.PublicKey, c.SHA256, c.PEM, c.NameKey, c.Issuer,
+		c.IssuerHash, c.AuthorityKey, c.CAURL).Scan(&id)
 	return id, err
 }
 
