@@ -39,7 +39,7 @@ type Worker struct {
 	// PublicURL is the address people use, for links in alerts. It can be empty.
 	PublicURL string
 	Interval  time.Duration // between checks of one location
-	Sync      time.Duration // between syncs of one integration
+	Sync      time.Duration // between syncs of one integration, unless it has its own interval
 	Parallel  int
 	Poll      time.Duration
 }
@@ -196,7 +196,8 @@ func (w *Worker) runNext(ctx context.Context) (bool, error) {
 		if _, err := tx.Exec(ctx, `UPDATE locations SET next_check_at = now() + $2::interval WHERE id = $1`, j.LocationID, w.Interval); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE integrations SET problem = $3, last_sync_at = now(), next_sync_at = now() + $2::interval WHERE id = $1`,
+		_, err := tx.Exec(ctx, `UPDATE integrations SET problem = $3, problem_since = COALESCE(problem_since, now()), last_sync_at = now(),
+			next_sync_at = now() + COALESCE(make_interval(mins => sync_minutes), $2::interval) WHERE id = $1`,
 			j.IntegrationID, w.Sync, jobErr.Error())
 		return err
 	})

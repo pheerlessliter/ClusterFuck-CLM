@@ -11,9 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scanner"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/store"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/testcert"
 )
 
@@ -179,6 +183,36 @@ func TestScanner(t *testing.T) {
 	admin.want(204, "DELETE", "/scanners/"+s.Id.String(), nil, nil)
 	admin.want(200, "GET", "/certificates/"+oldID, nil, nil)
 	client{fixture: f, bearer: made.Token}.want(401, "POST", "/scanner/work", obj{"version": "1"}, nil)
+}
+
+// A certificate that so far was only known from the public logs is not new.
+func TestScannerFindsLogged(t *testing.T) {
+	f := setup(t)
+	admin := f.signIn("admin", password)
+	ca := testcert.NewCA(t)
+	logged, unknown := ca.Issue(t, testcert.Options{Names: []string{"logged.internal"}}), ca.Issue(t, testcert.Options{Names: []string{"unknown.internal"}})
+	pre := certs.FromX509(logged.Leaf)
+	pre.SHA256 = strings.Repeat("0", 64) // a precertificate has another one
+	ctx := context.Background()
+	err := pgx.BeginFunc(ctx, f.store, func(tx pgx.Tx) error {
+		_, err := store.SavePrecertificate(ctx, tx, pre)
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	port, _, _ := listen(t, logged)
+	otherPort, _, _ := listen(t, unknown)
+	in := scannerInput("Lab", fmt.Sprintf("%d, %d", port, otherPort))
+	in["adds"] = "none"
+	var made api.NewScanner
+	admin.want(201, "POST", "/scanners", in, &made)
+	admin.scanOnce(made.Scanner, made.Token)
+	var page api.CertificatePage
+	admin.want(200, "GET", "/certificates", nil, &page)
+	if page.Total != 1 || page.Items[0].Sha256 != certs.FromX509(logged.Leaf).SHA256 || page.Items[0].LocationCount != 1 {
+		t.Errorf("got %+v", page)
+	}
 }
 
 func TestScannerProtocol(t *testing.T) {

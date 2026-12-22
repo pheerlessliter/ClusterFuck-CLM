@@ -2,7 +2,7 @@ import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
-import { Dialog, ErrorNote, formatDate, fromNow, Pager } from "./ui";
+import { Dialog, ErrorNote, every, formatDate, fromNow, intervals, Pager } from "./ui";
 
 type Integration = Schemas["Integration"];
 type Kind = Schemas["IntegrationKind"];
@@ -18,6 +18,14 @@ const useIntegrations = () =>
     queryFn: () => call(api.GET("/integrations")),
     refetchInterval: (s) => (s.state.data?.some((i) => i.syncing) ? 2000 : 30_000),
   });
+
+/** When it syncs, for one that is turned on. */
+function schedule(i: Integration, kind?: Kind) {
+  const minutes = i.syncMinutes ?? kind?.defaultSyncMinutes;
+  if (!i.enabled || !minutes) return "";
+  const next = i.nextSyncAt && !i.syncing ? `, next ${fromNow(i.nextSyncAt).replace("just now", "in less than a minute")}` : "";
+  return ` ${kind?.alerts ? "Checks" : "Syncs"} ${every(minutes)}${next}.`;
+}
 
 export function Integrations() {
   const me = useMe();
@@ -126,12 +134,13 @@ function Row(props: { integration: Integration; kind?: Kind; canSync: boolean; o
       </small>
       <small>
         {kind?.alerts ? (
-          `${kind.name}. ${i.lastSuccessAt ? `Last looked for new alerts ${fromNow(i.lastSuccessAt)}.` : "Nothing sent yet."}`
+          `${kind.name}. ${i.lastSuccessAt ? `Last looked for new alerts ${fromNow(i.lastSuccessAt)}.` : "Nothing sent yet."}${schedule(i, kind)}`
         ) : (
           <>
             {kind?.name ?? i.kind}
             {found(i)}.{" "}
             {i.lastSuccessAt ? `Last complete sync ${fromNow(i.lastSuccessAt)}.` : "No complete sync yet."}
+            {schedule(i, kind)}
           </>
         )}
       </small>
@@ -158,6 +167,7 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
   const [settings, setSettings] = useState<Record<string, string>>(() =>
     Object.fromEntries(kind.fields.map((f) => [f.name, integration?.settings[f.name] ?? f.options[0] ?? ""])),
   );
+  const [syncMinutes, setSyncMinutes] = useState(integration?.syncMinutes ?? null);
   const [confirming, setConfirming] = useState(false);
   const done = async () => {
     await refresh();
@@ -169,9 +179,9 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
         integration
           ? api.PUT("/integrations/{id}", {
               params: { path: { id: integration.id } },
-              body: { name, enabled, settings },
+              body: { name, enabled, settings, syncMinutes },
             })
-          : api.POST("/integrations", { body: { kind: kind.id, name, settings } }),
+          : api.POST("/integrations", { body: { kind: kind.id, name, settings, syncMinutes } }),
       ),
     onSuccess: done,
   });
@@ -220,6 +230,14 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
                     <option key={o}>{o}</option>
                   ))}
                 </select>
+              ) : f.lines ? (
+                <textarea
+                  rows={6}
+                  spellCheck={false}
+                  required={!f.optional}
+                  value={value}
+                  onChange={(e) => set(e.target.value)}
+                />
               ) : (
                 <input
                   type={f.secret ? "password" : "text"}
@@ -234,13 +252,35 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
             </label>
           );
         })}
+        <label>
+          {kind.alerts ? "Look for new alerts" : "Sync"}
+          <select
+            value={syncMinutes ?? ""}
+            onChange={(e) => setSyncMinutes(e.target.value ? Number(e.target.value) : null)}
+          >
+            <option value="">Default ({every(kind.defaultSyncMinutes)})</option>
+            {/* The API takes any number of minutes, so what is set may not be one of these. */}
+            {[...new Set([...intervals, ...(integration?.syncMinutes ? [integration.syncMinutes] : [])])]
+              .sort((a, b) => a - b)
+              .map((m) => (
+                <option key={m} value={m}>
+                  {every(m).replace("e", "E")}
+                </option>
+              ))}
+          </select>
+          <small>
+            {kind.alerts
+              ? "Each message holds everything that is new since the last one."
+              : "Between syncs, changes there do not show here. A failed sync is tried again after 10 minutes at most."}
+          </small>
+        </label>
         {integration && (
           <label className="check">
             <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
             {kind.alerts ? "Send alerts" : "Sync automatically"}
           </label>
         )}
-        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay, unless it only described them."}</p>}
+        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay, unless it only described them, or found them in public logs and nothing else knows them."}</p>}
         <ErrorNote error={save.error ?? remove.error} />
         <span className="actions">
           <button className="primary" disabled={save.isPending}>

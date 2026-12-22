@@ -39,6 +39,7 @@ type Server struct {
 	Version string
 	Kinds   []integrations.Kind
 	Secrets *secrets.Box
+	Sync    time.Duration // the default between syncs, as in worker.Worker
 	// SecureCookies must be on whenever the site is served over HTTPS.
 	SecureCookies bool
 	SSO           *auth.SSO // nil without single sign-on

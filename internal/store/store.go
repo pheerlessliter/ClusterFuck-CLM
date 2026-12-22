@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"time"
@@ -102,8 +103,14 @@ func Audit(ctx context.Context, q Querier, actor, action, target string, detail 
 	return err
 }
 
-// SaveCertificate returns the certificate's id, adding it if its fingerprint is new.
+// SaveCertificate returns the certificate's id, adding it if it is new.
 func SaveCertificate(ctx context.Context, q Querier, c *certs.Certificate) (id uuid.UUID, added bool, err error) {
+	if err := lockIssuance(ctx, q, c); err != nil {
+		return uuid.Nil, false, err
+	}
+	if id, err = completePrecertificate(ctx, q, c); !errors.Is(err, pgx.ErrNoRows) {
+		return id, false, err
+	}
 	// The update also makes the existing row visible to RETURNING; xmax is
 	// zero only for a freshly inserted row.
 	err = q.QueryRow(ctx, `

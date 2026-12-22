@@ -370,12 +370,23 @@ func saveFound(ctx context.Context, tx pgx.Tx, servers []servedThere, adds Scann
 	// The same order as imports, so that the two cannot deadlock.
 	slices.Sort(order)
 	for _, sha := range order {
-		if _, known := ids[sha]; known || adds == ScannerInputAddsNone || adds == ScannerInputAddsIssued && selfSigned[sha] {
+		if _, known := ids[sha]; known {
 			continue
 		}
-		if ids[sha], _, err = store.SaveCertificate(ctx, tx, all[sha]); err != nil {
+		var err error
+		if adds == ScannerInputAddsNone || adds == ScannerInputAddsIssued && selfSigned[sha] {
+			// The public logs may already have told about it.
+			id, err = store.CompleteLogged(ctx, tx, all[sha])
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+		} else {
+			id, _, err = store.SaveCertificate(ctx, tx, all[sha])
+		}
+		if err != nil {
 			return nil, err
 		}
+		ids[sha] = id
 	}
 	return ids, nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,7 +20,7 @@ import (
 func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsRequestObject) (ListIntegrationKindsResponseObject, error) {
 	out := ListIntegrationKinds200JSONResponse{}
 	for _, k := range s.Kinds {
-		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, Fields: []IntegrationField{}, Permissions: []IntegrationPermission{}}
+		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, DefaultSyncMinutes: int(math.Ceil(worker.DefaultSync(k, s.Sync).Minutes())), Fields: []IntegrationField{}, Permissions: []IntegrationPermission{}}
 		for _, p := range k.Permissions {
 			kind.Permissions = append(kind.Permissions, IntegrationPermission{Name: p.Name, Why: p.Why, When: p.When})
 		}
@@ -28,7 +29,7 @@ func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsReque
 				continue
 			}
 			kind.Fields = append(kind.Fields, IntegrationField{
-				Name: f.Name, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Options: list(f.Options),
+				Name: f.Name, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Lines: f.Lines, Options: list(f.Options),
 			})
 		}
 		out = append(out, kind)
@@ -37,16 +38,16 @@ func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsReque
 }
 
 const integrationQuery = `
-	SELECT i.id, i.kind, i.name, i.enabled, i.settings, i.last_sync_at, i.last_success_at, i.problem,
+	SELECT i.id, i.kind, i.name, i.enabled, i.settings, i.sync_minutes, CASE WHEN i.enabled THEN i.next_sync_at END, i.last_sync_at, i.last_success_at, i.problem,
 	       EXISTS (SELECT 1 FROM jobs WHERE integration_id = i.id AND status IN ('queued', 'running'))
 	           OR i.enabled AND i.next_sync_at <= now(),
 	       (SELECT count(DISTINCT certificate_id)::int FROM sightings WHERE integration_id = i.id AND current),
-	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id),
+	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id) + (SELECT count(*)::int FROM log_watches WHERE integration_id = i.id),
 	       (SELECT count(*)::int FROM deployments WHERE integration_id = i.id)
 	FROM integrations i `
 
 func scanIntegration(row pgx.CollectableRow) (i Integration, err error) {
-	err = row.Scan(&i.Id, &i.Kind, &i.Name, &i.Enabled, &i.Settings, &i.LastSyncAt, &i.LastSuccessAt, &i.Problem,
+	err = row.Scan(&i.Id, &i.Kind, &i.Name, &i.Enabled, &i.Settings, &i.SyncMinutes, &i.NextSyncAt, &i.LastSyncAt, &i.LastSuccessAt, &i.Problem,
 		&i.Syncing, &i.CertificateCount, &i.DomainCount, &i.DeploymentCount)
 	i.CanIssue = i.Enabled && canIssue(i.Settings)
 	return i, err
@@ -113,12 +114,12 @@ func (s *Server) CreateIntegration(ctx context.Context, r CreateIntegrationReque
 	}
 	var out Integration
 	err = s.change(ctx, "integration.created", func(tx pgx.Tx) (string, map[string]any, error) {
-		if _, err := tx.Exec(ctx, `INSERT INTO integrations (id, kind, name, settings, secrets) VALUES ($1, $2, $3, $4, $5)`,
-			id, k.ID, r.Body.Name, settings, sealed); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO integrations (id, kind, name, settings, secrets, sync_minutes) VALUES ($1, $2, $3, $4, $5, $6)`,
+			id, k.ID, r.Body.Name, settings, sealed, r.Body.SyncMinutes); err != nil {
 			return "", nil, nameTaken(err)
 		}
 		out, err = oneIntegration(ctx, tx, id)
-		return r.Body.Name, map[string]any{"kind": k.ID, "settings": settings}, err
+		return r.Body.Name, map[string]any{"kind": k.ID, "settings": settings, "syncMinutes": r.Body.SyncMinutes}, err
 	})
 	return CreateIntegration201JSONResponse(out), err
 }
@@ -155,8 +156,8 @@ func (s *Server) UpdateIntegration(ctx context.Context, r UpdateIntegrationReque
 		if err != nil {
 			return "", nil, err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE integrations SET name = $2, enabled = $3, settings = $4, secrets = $5, next_sync_at = now() WHERE id = $1`,
-			r.Id, r.Body.Name, r.Body.Enabled, settings, sealed); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE integrations SET name = $2, enabled = $3, settings = $4, secrets = $5, sync_minutes = $6, next_sync_at = now() WHERE id = $1`,
+			r.Id, r.Body.Name, r.Body.Enabled, settings, sealed, r.Body.SyncMinutes); err != nil {
 			return "", nil, nameTaken(err)
 		}
 		changed := []string{}
@@ -166,13 +167,16 @@ func (s *Server) UpdateIntegration(ctx context.Context, r UpdateIntegrationReque
 			}
 		}
 		out, err = oneIntegration(ctx, tx, r.Id)
-		return r.Body.Name, map[string]any{"enabled": r.Body.Enabled, "settings": settings, "secretsReplaced": changed}, err
+		return r.Body.Name, map[string]any{"enabled": r.Body.Enabled, "settings": settings, "syncMinutes": r.Body.SyncMinutes, "secretsReplaced": changed}, err
 	})
 	return UpdateIntegration200JSONResponse(out), err
 }
 
 func (s *Server) DeleteIntegration(ctx context.Context, r DeleteIntegrationRequestObject) (DeleteIntegrationResponseObject, error) {
 	err := s.change(ctx, "integration.deleted", func(tx pgx.Tx) (name string, _ map[string]any, err error) {
+		if err := store.ForgetLogged(ctx, tx, r.Id, nil); err != nil {
+			return "", nil, err
+		}
 		err = tx.QueryRow(ctx, `DELETE FROM integrations WHERE id = $1 RETURNING name`, r.Id).Scan(&name)
 		if err != nil {
 			return "", nil, err
