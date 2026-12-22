@@ -28,6 +28,13 @@ type refusal struct {
 
 func (r refusal) Unwrap() error { return r.error }
 
+// Status is the 4xx status of an answer that led to err, or 0.
+func Status(err error) int {
+	var r refusal
+	errors.As(err, &r)
+	return r.status
+}
+
 const maxResponse = 64 << 20
 
 type Client struct {
@@ -186,7 +193,7 @@ func (c *Client) once(ctx context.Context, method, path string, as Format, in, o
 	case res.StatusCode == http.StatusOK && isRaw:
 		*raw = data
 		return 0, nil
-	case res.StatusCode == http.StatusOK || method != http.MethodGet && res.StatusCode == http.StatusAccepted:
+	case res.StatusCode == http.StatusOK || method != http.MethodGet && (res.StatusCode == http.StatusCreated || res.StatusCode == http.StatusAccepted):
 		if err := json.Unmarshal(data, out); err != nil {
 			return -1, fmt.Errorf("the answer from %s could not be read: %w", c.System, err)
 		}
@@ -217,6 +224,8 @@ func reason(body []byte) string {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
 		Detail  string `json:"detail"` // RFC 9457
+		// Some send a list of these, others something of their own.
+		Errors json.RawMessage `json:"errors"`
 	}
 	if json.Unmarshal(body, &answer) != nil {
 		return ""
@@ -227,6 +236,12 @@ func reason(body []byte) string {
 	}
 	if why == "" {
 		why = answer.Detail
+	}
+	var list []struct {
+		Message string `json:"message"`
+	}
+	if why == "" && json.Unmarshal(answer.Errors, &list) == nil && len(list) > 0 {
+		why = list[0].Message
 	}
 	if len(why) > 500 {
 		why = why[:500] + "…"

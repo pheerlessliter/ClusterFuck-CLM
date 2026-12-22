@@ -4,10 +4,10 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus HydrantID, Let's Encrypt, Akamai, Cloudflare,
-Netlify, AWS and NS1 integrations. It can request and renew certificates from
-HydrantID and Let's Encrypt, and install the renewed ones on Akamai. Everything
-else is read-only.
+teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
+Cloudflare, Netlify, AWS, NS1 and Palo Alto Networks integrations. It can request and
+renew certificates from HydrantID, DigiCert and Let's Encrypt, and install the renewed
+ones on Akamai and on Palo Alto Networks firewalls. Everything else is read-only.
 
 ## Try it
 
@@ -40,11 +40,13 @@ first start.
 | System | What it brings in |
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
+| DigiCert | The same from CertCentral, for server certificates |
 | Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
+| Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
 | IBM NS1 Connect | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. Each one syncs every hour,
@@ -59,6 +61,10 @@ private keys that were made here are lost.
 
 For HydrantID, create an API key for a user who can only read, unless you want to
 request certificates too. The key sees the certificates that user sees.
+
+For DigiCert, a View Only API key is enough to read. DigiCert does not say when an
+order was revoked, so the date shown is when it was first seen here, and it does not
+say here if only one certificate of an order was revoked.
 
 AWS can be read in three ways:
 
@@ -106,6 +112,13 @@ contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
 this stays under that: the first sync takes about a minute for every 24
 certificates, and later ones only download what is new.
 
+For Palo Alto Networks, create an administrator just for this, with a role that has the
+XML API permissions Configuration and Operational Requests, and make an API key for it.
+Connect Panorama for the firewalls that it manages, and each other firewall by itself. If
+no CA that the server trusts issued the certificate of the management interface, enter its
+SHA-256 fingerprint. The whole running configuration is read, but only certificates and
+the names of what uses them are kept.
+
 Cloudflare and Netlify do not share the certificates themselves. To also get
 those into the inventory, add the hostnames on the Locations page.
 
@@ -142,6 +155,22 @@ old one keeps raising alerts while it is served.
 If the connection breaks while a CA is answering, the request is marked as failed
 and never repeated by itself that day, because the CA may have issued the certificate.
 If it did, the next sync finds it and completes the request.
+
+### DigiCert
+
+You can order the OV and EV products of your account. The key then needs to be allowed
+to order, and an order can cost money. DigiCert has an approval step of its own; the
+integration's settings decide whether requests from here skip it.
+
+A renewal first uses what is already paid for: while the order has more than 90 days
+left, it is a reissue of that order, and the old certificate stays valid. After that it
+is a new order with the same settings, because DigiCert allows that only in the last 90
+days. If a reissue would have other names than the order, it is refused here, because
+DigiCert would revoke the certificate in use within 72 hours.
+
+Validate your domains and organization in CertCentral first. DV products are left out,
+because each order of those needs a new proof. DigiCert also has an ACME service, which
+you can try as another CA with ACME; that has not been tested yet.
 
 ### Proving that a domain is yours
 
@@ -198,6 +227,30 @@ as Akamai asks for a new certificate.
 
 If something fails or you stop it, renewing again carries on from there. It does
 not get a second certificate from the CA if the first one can still be used.
+
+### Installing on Palo Alto Networks firewalls
+
+Off until an admin sets **Install renewed certificates** to `on`, and enters which
+administrator the API key belongs to. That one then also needs the XML API permissions
+Commit, Import and Export. This works for the certificates of SSL/TLS service profiles,
+which GlobalProtect and the management interface use:
+
+1. The firewall makes a key and a signing request, for a new certificate whose name starts
+   with `clm-`. The key never leaves the firewall.
+2. The CA issues the certificate, and it is imported. Nothing uses it yet.
+3. Someone from the owning team, or an operator, gives the go-ahead, unless the workflow
+   leaves that out.
+4. The profile gets the new certificate, and that is committed. If the commit fails, the
+   profile gets the old one back. The old certificate stays on the firewall.
+
+Only changes by that administrator are committed, so nobody else should work with the
+account. These still need a person:
+
+- Certificates in Panorama, because pushing a template also sends along what others have
+  committed there.
+- Certificates with more than four hostnames or four IP addresses, because a firewall
+  [cannot ask for more](https://knowledgebase.paloaltonetworks.com/KCSArticleDetail?id=kA1Ki000000TNebKAG).
+- Certificates that decryption rules use directly, and keys in a hardware security module.
 
 ### Replacing many at once
 
