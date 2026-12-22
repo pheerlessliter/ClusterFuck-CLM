@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type fakeCA struct {
 	certs    map[string]*x509.Certificate
 	revoked  map[string]bool
 	domains  []integrations.Domain
+	zones    []integrations.Zone
 	deployed []integrations.Deployment
 	gaps     *integrations.Incomplete
 }
@@ -81,6 +83,28 @@ func (f fakeClient) Domains(context.Context) ([]integrations.Domain, error) {
 	defer f.mu.Unlock()
 	return f.domains, nil
 }
+
+func (f fakeClient) Zones(context.Context) ([]integrations.Zone, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.zones, nil
+}
+
+// fakeDNS holds the nameserver of each zone.
+type fakeDNS map[string]string
+
+func (f fakeDNS) LookupNS(_ context.Context, name string) ([]*net.NS, error) {
+	switch host := f[name]; host {
+	case "":
+		return nil, &net.DNSError{Err: "no such host", IsNotFound: true}
+	case "broken":
+		return nil, errors.New("timeout")
+	default:
+		return []*net.NS{{Host: host}}, nil
+	}
+}
+
+func (f fakeDNS) LookupCNAME(_ context.Context, name string) (string, error) { return name, nil }
 
 func (f fakeClient) Deployments(_ context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
 	f.mu.Lock()
@@ -242,6 +266,10 @@ func TestIntegrations(t *testing.T) {
 			{ExternalID: "b", Name: "two.example", Validated: true, ValidUntil: &soon, Method: "DNS record"},
 			{ExternalID: "c", Name: "three.example", Method: "DNS record"},
 		}
+		f.fake.zones = []integrations.Zone{
+			{ExternalID: "z1", Name: "one.example", Place: "abandoned", Nameservers: []string{"ns-9.awsdns-09.org"}},
+			{ExternalID: "z2", Name: "one.example", Place: "web-team", Nameservers: []string{"ns-1.awsdns-01.org."}},
+		}
 	})
 
 	// Already imported by hand: it must not be counted twice.
@@ -252,6 +280,7 @@ func TestIntegrations(t *testing.T) {
 	go func() {
 		defer close(done)
 		(&worker.Worker{Store: f.store, Kinds: f.kinds, Secrets: f.secrets, Scanner: &scan.Scanner{},
+			Resolver: fakeDNS{"com.": "a.gtld-servers.net.", "one.example.": "NS-1.awsdns-01.org.", "three.example.": "broken"},
 			Interval: time.Hour, Sync: time.Hour, Parallel: 2, Poll: 20 * time.Millisecond}).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
@@ -300,6 +329,13 @@ func TestIntegrations(t *testing.T) {
 	var domains api.DomainPage
 	viewer.want(200, "GET", "/domains", nil, &domains)
 	if domains.Total != 3 || domains.Items[0].Status != "expiring" || domains.Items[1].Status != "valid" || domains.Items[2].Status != "pending" {
+		t.Fatalf("got %+v", domains)
+	}
+	if two, three := domains.Items[0].Dns, domains.Items[2].Dns; two == nil || two.Zone != "" || three != nil {
+		t.Fatalf("no nameservers is not the same as not knowing: %+v and %+v", two, three)
+	}
+	viewer.want(200, "GET", "/domains?q=Web-Team", nil, &domains)
+	if d := domains.Items[0].Dns; domains.Total != 1 || d.Zone != "one.example" || d.Provider != "Route 53" || *d.Place != "web-team" || *d.Integration != "CA" {
 		t.Fatalf("got %+v", domains)
 	}
 	viewer.want(200, "GET", "/domains?q=TWO&status=expiring", nil, &domains)

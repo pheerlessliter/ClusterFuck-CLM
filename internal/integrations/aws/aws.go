@@ -36,15 +36,18 @@ const (
 	listed       = "One account, or the accounts listed below"
 	organization = "Every account in the organization, through a role"
 	inventory    = "The organization's ACM inventory"
+
+	readZones = "Read them from Route 53"
 )
 
 var Kind = integrations.Kind{
 	ID:          "aws",
 	Name:        "AWS Certificate Manager",
-	Description: "Reads the certificates in ACM, what uses them, and renewals that are stuck. Covers one account or a whole organization. It changes nothing in AWS.",
+	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS.",
 	Fields: []integrations.Field{
 		{Name: "scope", Label: "What to read", Options: []string{listed, organization, inventory}, Help: "The ACM inventory needs a paid ACM plan (Essentials or Pro) and no role in each account, but does not share the certificates themselves."},
 		{Name: "regions", Label: "Regions", Help: "Separated by commas, such as us-east-1, eu-west-1. CloudFront uses us-east-1. For the ACM inventory, enter only its home Region."},
+		{Name: "dns", Label: "DNS zones", Options: []string{readZones, "Leave out"}, Help: "Shows which account holds the DNS records of each domain. The ACM inventory does not include this."},
 		{Name: "accounts", Label: "Account IDs", Optional: true, Help: "Separated by commas. Leave blank for the account that the credentials belong to, or for the whole organization."},
 		{Name: "role", Label: "Role name", Optional: true, Help: "The role to use in every other account, such as clm-read. It must exist in each one and trust the credentials below."},
 		{Name: "external_id", Label: "External ID", Optional: true, Help: "Only if the role asks for one."},
@@ -63,6 +66,7 @@ const (
 )
 
 type Client struct {
+	zones             bool
 	scope             string
 	regions, accounts []string
 	role, externalID  string
@@ -70,7 +74,10 @@ type Client struct {
 	now               func() time.Time
 }
 
-var _ integrations.DeploymentLister = (*Client)(nil)
+var (
+	_ integrations.DeploymentLister = (*Client)(nil)
+	_ integrations.ZoneLister       = (*Client)(nil)
+)
 
 var (
 	regionPattern  = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d+$`)
@@ -82,7 +89,7 @@ func New(s map[string]string) (*Client, error) {
 	c := &Client{
 		scope: s["scope"], regions: split(s["regions"]), accounts: split(s["accounts"]),
 		role: strings.Trim(s["role"], "/"), externalID: s["external_id"],
-		keyID: s["access_key_id"], secretKey: s["secret_access_key"], now: time.Now,
+		keyID: s["access_key_id"], secretKey: s["secret_access_key"], zones: s["dns"] == readZones, now: time.Now,
 	}
 	for _, r := range c.regions {
 		if !regionPattern.MatchString(r) {
@@ -117,10 +124,10 @@ func split(s string) []string {
 	return slices.Compact(out)
 }
 
-func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
+func (c *Client) config(ctx context.Context) (sdk.Config, error) {
 	options := []func(*config.LoadOptions) error{
 		config.WithRegion(c.regions[0]),
-		config.WithRetryMaxAttempts(8), // ACM allows only a few requests a second
+		config.WithRetryMaxAttempts(8), // AWS allows only a few of these requests a second
 		config.WithHTTPClient(awshttp.NewBuildableClient().WithTimeout(30 * time.Second)),
 	}
 	if c.keyID != "" {
@@ -128,17 +135,24 @@ func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), 
 	}
 	cfg, err := config.LoadDefaultConfig(ctx, options...)
 	if err != nil {
-		return 0, err
+		return cfg, err
 	}
 	if _, err := cfg.Credentials.Retrieve(ctx); err != nil {
-		return 0, errors.New("no AWS credentials: enter an access key, or run this server with an IAM role")
+		return cfg, errors.New("no AWS credentials: enter an access key, or run this server with an IAM role")
 	}
+	return cfg, nil
+}
 
+func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
+	cfg, err := c.config(ctx)
+	if err != nil {
+		return 0, err
+	}
 	// Accounts are read side by side, but saved one at a time.
-	var saving sync.Mutex
+	var mu sync.Mutex
 	saveOne := func(d integrations.Deployment) error {
-		saving.Lock()
-		defer saving.Unlock()
+		mu.Lock()
+		defer mu.Unlock()
 		if err := save(d); err != nil {
 			return saveError{err}
 		}
@@ -147,7 +161,15 @@ func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), 
 	if c.scope == inventory {
 		return 0, plain(c.readInventory(ctx, acm.NewFromConfig(cfg), saveOne))
 	}
-	return c.readAccounts(ctx, cfg, saveOne)
+	skipped := 0
+	err = c.everyAccount(ctx, cfg, c.regions, func(ctx context.Context, cfg sdk.Config, a account, region string) error {
+		n, err := c.readRegion(ctx, acm.NewFromConfig(cfg, func(o *acm.Options) { o.Region = region }), a, region, saveOne)
+		mu.Lock()
+		defer mu.Unlock()
+		skipped += n
+		return err
+	})
+	return skipped, err
 }
 
 // saveError is a failure on our side, which has to stop the whole sync.
@@ -164,15 +186,17 @@ func (a account) String() string {
 	return a.name + " (" + a.id + ")"
 }
 
-func (c *Client) readAccounts(ctx context.Context, cfg sdk.Config, save func(integrations.Deployment) error) (int, error) {
+// everyAccount calls read for each account and Region, several at once. If some
+// cannot be read, it carries on with the rest and returns an Incomplete.
+func (c *Client) everyAccount(ctx context.Context, cfg sdk.Config, regions []string, read func(context.Context, sdk.Config, account, string) error) error {
 	stsClient := sts.NewFromConfig(cfg)
 	self, err := stsClient.GetCallerIdentity(ctx, nil)
 	if err != nil {
-		return 0, plain(err)
+		return plain(err)
 	}
 	own, err := arn.Parse(sdk.ToString(self.Arn))
 	if err != nil {
-		return 0, err
+		return err
 	}
 	var accounts []account
 	for _, id := range c.accounts {
@@ -180,14 +204,13 @@ func (c *Client) readAccounts(ctx context.Context, cfg sdk.Config, save func(int
 	}
 	if c.scope == organization {
 		if accounts, err = organizationAccounts(ctx, cfg); err != nil {
-			return 0, fmt.Errorf("the organization's accounts: %w", plain(err))
+			return fmt.Errorf("the organization's accounts: %w", plain(err))
 		}
 	} else if len(accounts) == 0 {
 		accounts = []account{{id: own.AccountID}}
 	}
 
 	var mu sync.Mutex
-	skipped := 0
 	unread := map[string]error{} // by account and Region
 	group, ctx := errgroup.WithContext(ctx)
 	group.SetLimit(parallel)
@@ -210,10 +233,10 @@ func (c *Client) readAccounts(ctx context.Context, cfg sdk.Config, save func(int
 					_, denied = cfg.Credentials.Retrieve(ctx)
 				}
 			}
-			for _, region := range c.regions {
-				n, err := 0, denied
+			for _, region := range regions {
+				err := denied
 				if err == nil {
-					n, err = c.readRegion(ctx, acm.NewFromConfig(cfg, func(o *acm.Options) { o.Region = region }), a, region, save)
+					err = read(ctx, cfg, a, region)
 				}
 				if ours := (saveError{}); errors.As(err, &ours) {
 					return ours
@@ -222,7 +245,6 @@ func (c *Client) readAccounts(ctx context.Context, cfg sdk.Config, save func(int
 					return ctx.Err()
 				}
 				mu.Lock()
-				skipped += n
 				if err != nil {
 					unread[a.id+" "+region] = plain(err)
 				}
@@ -232,16 +254,16 @@ func (c *Client) readAccounts(ctx context.Context, cfg sdk.Config, save func(int
 		})
 	}
 	if err := group.Wait(); err != nil {
-		return skipped, err
+		return err
 	}
 	if len(unread) == 0 {
-		return skipped, nil
+		return nil
 	}
-	reason := summary(accounts, c.regions, unread)
-	if len(unread) == len(accounts)*len(c.regions) {
-		return skipped, errors.New(reason)
+	reason := summary(accounts, regions, unread)
+	if len(unread) == len(accounts)*len(regions) {
+		return errors.New(reason)
 	}
-	return skipped, &integrations.Incomplete{Reason: reason, Unread: func(externalID string) bool {
+	return &integrations.Incomplete{Reason: reason, Unread: func(externalID string) bool {
 		a, err := arn.Parse(externalID)
 		_, failed := unread[a.AccountID+" "+a.Region]
 		return err == nil && failed

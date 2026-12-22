@@ -55,6 +55,20 @@ type Domain struct {
 	Method     string
 }
 
+// Zone is a public DNS zone that a system hosts.
+type Zone struct {
+	ExternalID string
+	Name       string
+	Place      string // where in the system, if it has more than one place
+	// Nameservers tell the zone in use from others with the same name.
+	Nameservers []string
+}
+
+type ZoneLister interface {
+	// Zones may return an Incomplete along with what it could read.
+	Zones(ctx context.Context) ([]Zone, error)
+}
+
 type DomainLister interface {
 	// Domains returns every domain the system validates.
 	Domains(ctx context.Context) ([]Domain, error)

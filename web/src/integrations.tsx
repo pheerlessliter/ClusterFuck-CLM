@@ -239,7 +239,7 @@ export function Domains() {
         <input
           type="search"
           aria-label="Search domains"
-          placeholder="Search domains"
+          placeholder="Search domain, DNS provider or account"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
@@ -276,7 +276,7 @@ export function Domains() {
             <tr>
               <th>Domain</th>
               <th>Validation</th>
-              <th>Method</th>
+              <th>DNS records at</th>
               <th>Validated for</th>
             </tr>
           </thead>
@@ -293,8 +293,13 @@ export function Domains() {
                   </span>
                   {d.validUntil && <small>{formatDate(d.validUntil)}</small>}
                 </td>
-                <td data-label="Method">{d.method}</td>
-                <td data-label="For">{d.integration}</td>
+                <td data-label="DNS">
+                  <DnsHost dns={d.dns} domain={d.name} />
+                </td>
+                <td data-label="For">
+                  {d.integration}
+                  {d.method && <small>{d.method}</small>}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -302,5 +307,18 @@ export function Domains() {
       )}
       {list.data && <Pager offset={offset} limit={limit} total={list.data.total} onChange={setOffset} />}
     </main>
+  );
+}
+
+function DnsHost({ dns, domain }: { dns: Schemas["Domain"]["dns"]; domain: string }) {
+  if (!dns) return <small>Not known yet</small>;
+  if (!dns.zone) return <span className="status expired">No public nameservers</span>;
+  return (
+    <span title={dns.nameservers.join("\n")}>
+      {dns.provider}
+      {dns.place && <small>{dns.place}</small>}
+      {dns.integration && !dns.place && dns.integration !== dns.provider && <small>{dns.integration}</small>}
+      {dns.zone !== domain.replace(/^\*\./, "") && <small>In the zone {dns.zone}</small>}
+    </span>
   );
 }

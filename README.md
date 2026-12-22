@@ -37,10 +37,11 @@ first start.
 | System | What it brings in |
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
-| AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, and renewals that are stuck or need you |
+| AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
+| IBM NS1 Connect | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. Each one syncs every hour,
 and adds to the same records that scans and imports use. Certificates that
@@ -70,7 +71,8 @@ AWS can be read in three ways:
   show under Locations and not in the inventory.
 
 The role, or the user for a single account, needs only `acm:ListCertificates`,
-`acm:DescribeCertificate` and `acm:GetCertificate`. The credentials also need
+`acm:DescribeCertificate` and `acm:GetCertificate`, and for DNS zones
+`route53:ListHostedZones` and `route53:GetHostedZone`. The credentials also need
 `sts:AssumeRole` on the roles. For the ACM inventory they need
 `acm:GetInventoryConfiguration`, `acm:SearchInventory`,
 `acm:ListInventoryRelatedResources` and `acm:ListInventoryUsages` instead. None
@@ -80,6 +82,15 @@ Leave the access key blank to use the IAM role that the server runs with. If som
 accounts cannot be read, the integration says which and why, and keeps what it
 last saw there. Certificates that AWS stores but nothing uses are shown, but
 never count as a problem.
+
+The Domains page shows where the DNS records of each domain live. The provider
+comes from the domain's public nameservers, so it needs no integration, but the
+server must be able to look up public names. If its own DNS server cannot, or
+gives internal answers, set `CLM_DNS_SERVER`. Connecting AWS or NS1 adds the account
+that hosts the zone. When several have a zone of the same name, it shows the one
+whose nameservers are really in use.
+
+For NS1, create an API key that can only view zones.
 
 For Akamai, create an API client with read-only access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
@@ -127,6 +138,7 @@ curl -H "Authorization: Bearer $CLM_TOKEN" "http://localhost:8080/api/v1/certifi
 | `CLM_MASTER_KEY_FILE` | | File holding the key that encrypts integration credentials. Created if missing. Integrations need it |
 | `CLM_SYNC_INTERVAL` | `1h` | Time between syncs of each integration |
 | `CLM_CHECK_INTERVAL` | `6h` | Time between checks of each hostname |
+| `CLM_DNS_SERVER` | | Address and port of the DNS server to ask who hosts each domain, such as `192.0.2.53:53`. The default is the system's |
 | `CLM_EXTRA_CA_FILE` | | PEM file of private CAs to trust, on top of the public ones |
 | `CLM_SCAN_ALLOW_LOCAL` | `false` | Allow checks of loopback and link-local addresses |
 

@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/dnshost"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
@@ -34,6 +35,7 @@ type Worker struct {
 	Scanner  *scan.Scanner
 	Kinds    []integrations.Kind
 	Secrets  *secrets.Box
+	Resolver dnshost.Resolver
 	Interval time.Duration // between checks of one location
 	Sync     time.Duration // between syncs of one integration
 	Parallel int
