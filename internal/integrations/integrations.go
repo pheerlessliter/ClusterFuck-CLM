@@ -62,9 +62,12 @@ type DomainLister interface {
 
 // Deployment is a place on a platform that serves certificates.
 type Deployment struct {
-	ExternalID   string
-	Name         string // usually the main hostname
-	Place        string // where on the platform
+	ExternalID string
+	Name       string // usually the main hostname
+	Place      string // where on the platform
+	Names      []string
+	// EndsAt is for platforms that do not share the certificate itself.
+	EndsAt       *time.Time
 	Certificates []*x509.Certificate
 	// Known holds SHA-256 fingerprints, in lowercase hex, of served
 	// certificates that were not downloaded because they are already known.

@@ -264,21 +264,21 @@ func (s *Server) ListDeployments(ctx context.Context, r ListDeploymentsRequestOb
 	if r.Params.Q != nil {
 		q = strings.ToLower(contains(*r.Params.Q))
 	}
-	const from = ` FROM deployment_inventory WHERE (name LIKE $1 OR lower(integration_name) LIKE $1) AND ($2::boolean IS NULL OR problem = $2)`
+	const from = ` FROM deployment_inventory WHERE (name LIKE $1 OR lower(array_to_string(names, ' ')) LIKE $1 OR lower(integration_name) LIKE $1) AND ($2::boolean IS NULL OR problem = $2)`
 	var out DeploymentPage
 	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, q, r.Params.Problem).Scan(&out.Total); err != nil {
 		return nil, err
 	}
 	limit, offset := page(r.Params.Limit, r.Params.Offset)
 	rows, err := s.Store.Query(ctx, `
-		SELECT id, name, place, integration_name, problem, certificates,
+		SELECT id, name, names, ends_at, place, integration_name, problem, certificates,
 		       auto_renews, renewal_state, renewal_detail, renewal_since, renewal_starts_at`+from+`
 		ORDER BY problem DESC, name, id LIMIT $3 OFFSET $4`, q, r.Params.Problem, limit, offset)
 	if err != nil {
 		return nil, err
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Deployment, err error) {
-		return d, row.Scan(&d.Id, &d.Name, &d.Place, &d.Integration, &d.Problem, &d.Certificates,
+		return d, row.Scan(&d.Id, &d.Name, &d.Names, &d.EndsAt, &d.Place, &d.Integration, &d.Problem, &d.Certificates,
 			&d.Renewal.Automatic, &d.Renewal.State, &d.Renewal.Detail, &d.Renewal.Since, &d.Renewal.StartsAt)
 	})
 	out.Items = list(items)

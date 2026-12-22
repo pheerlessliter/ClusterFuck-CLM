@@ -105,7 +105,8 @@ type enrollment struct {
 	RenewsAt  *time.Time `json:"autoRenewalStartTime"`
 	Authority string     `json:"ra"`
 	CSR       struct {
-		CN string `json:"cn"`
+		CN   string   `json:"cn"`
+		SANs []string `json:"sans"`
 	} `json:"csr"`
 	Network struct {
 		Secure string `json:"secureNetwork"`
@@ -173,7 +174,7 @@ func (c *Client) contract(ctx context.Context, contract string, known func(strin
 	}
 
 	for _, e := range enrollments.Items {
-		d := integrations.Deployment{ExternalID: string(e.ID), Name: strings.ToLower(e.CSR.CN), Place: "Production network, enrollment " + string(e.ID)}
+		d := integrations.Deployment{ExternalID: string(e.ID), Name: strings.ToLower(e.CSR.CN), Names: e.CSR.SANs, Place: "Production network, enrollment " + string(e.ID)}
 		if e.Network.Secure == "enhanced-tls" {
 			d.Place = "Enhanced TLS production network, enrollment " + string(e.ID)
 		}

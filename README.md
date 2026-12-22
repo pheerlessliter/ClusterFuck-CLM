@@ -4,8 +4,8 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus read-only HydrantID and Akamai
-integrations. It does not issue or renew anything yet.
+teams, roles and an audit log, plus read-only HydrantID, Akamai,
+Cloudflare and Netlify integrations. It does not issue or renew anything yet.
 
 ## Try it
 
@@ -38,6 +38,8 @@ first start.
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
+| Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
+| Netlify | The same for sites with a custom domain |
 
 An admin connects a system on the Integrations page. Each one syncs every hour,
 and adds to the same records that scans and imports use. Certificates that
@@ -55,6 +57,13 @@ For Akamai, create an API client with read-only access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
 this stays under that: the first sync takes about a minute for every 24
 certificates, and later ones only download what is new.
+
+Cloudflare and Netlify do not share the certificates themselves. To also get
+those into the inventory, add the hostnames on the Locations page.
+
+For Cloudflare, create an API token with Zone Read, and SSL and Certificates
+Read. For Netlify, create a personal access token. Netlify has no read-only
+tokens, so use a user with as little access as possible.
 
 ## Roles
 

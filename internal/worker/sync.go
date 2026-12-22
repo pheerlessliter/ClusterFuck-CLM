@@ -170,15 +170,15 @@ func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d i
 	var id uuid.UUID
 	r := d.Renewal
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at, names, ends_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 		ON CONFLICT (integration_id, external_id) DO UPDATE SET name = EXCLUDED.name, place = EXCLUDED.place,
 			auto_renews = EXCLUDED.auto_renews, renewal_state = EXCLUDED.renewal_state, renewal_detail = EXCLUDED.renewal_detail,
-			renewal_starts_at = EXCLUDED.renewal_starts_at, last_seen = now(),
+			renewal_starts_at = EXCLUDED.renewal_starts_at, names = EXCLUDED.names, ends_at = EXCLUDED.ends_at, last_seen = now(),
 			renewal_since = CASE WHEN (old.renewal_state, old.renewal_detail) = (EXCLUDED.renewal_state, EXCLUDED.renewal_detail)
 				THEN old.renewal_since ELSE now() END
 		RETURNING id`,
-		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt).Scan(&id); err != nil {
+		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt, append([]string{}, d.Names...), d.EndsAt).Scan(&id); err != nil {
 		return err
 	}
 	serving := slices.Clone(d.Known)

@@ -100,11 +100,13 @@ func TestDeployments(t *testing.T) {
 	renewed := ca.Issue(t, testcert.Options{Names: names})
 	sum := sha256.Sum256(renewed.Leaf.Raw)
 
+	later := time.Now().Add(time.Hour)
+	endsAt := &later
 	deploy := func(state integrations.RenewalState, d integrations.Deployment) {
 		d.ExternalID, d.Name, d.Place = "1", "www.example", "Production"
 		d.Renewal = integrations.Renewal{Automatic: true, State: state, Detail: "Because."}
 		f.fake.set(func() {
-			f.fake.deployed = []integrations.Deployment{d, {ExternalID: "2", Name: "new.example", Place: "Production", Renewal: integrations.Renewal{State: "idle"}}}
+			f.fake.deployed = []integrations.Deployment{d, {ExternalID: "2", Name: "new.example", Names: []string{"API.new.example"}, EndsAt: endsAt, Place: "Production", Renewal: integrations.Renewal{State: "idle"}}}
 		})
 	}
 	deploy("needs_action", integrations.Deployment{Certificates: []*x509.Certificate{old.Leaf}})
@@ -165,6 +167,16 @@ func TestDeployments(t *testing.T) {
 	admin.want(200, "GET", "/certificates/"+oldID.String(), nil, &detail)
 	if detail.Certificate.Status != "replaced" || detail.Sightings[0].Current || *detail.Sightings[0].Location != "www.example" {
 		t.Fatalf("got %+v", detail)
+	}
+
+	// The platform says that a certificate it does not share has ended.
+	past := time.Now().Add(-time.Hour)
+	endsAt = &past
+	deploy("idle", integrations.Deployment{})
+	sync()
+	admin.want(200, "GET", "/deployments?q=api.new&problem=true", nil, &page)
+	if page.Total != 1 || page.Items[0].EndsAt == nil {
+		t.Fatalf("got %+v", page)
 	}
 
 	f.fake.set(func() { f.fake.deployed = nil })

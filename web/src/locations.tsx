@@ -185,12 +185,17 @@ export function Platforms() {
                   <small>
                     {d.integration}: {d.place}
                   </small>
+                  <Covers names={d.names.filter((n) => n !== d.name)} />
                 </td>
                 <td data-label="Renewal">
                   <RenewalStatus renewal={d.renewal} />
                 </td>
                 <td data-label="Serving">
-                  <Serving items={d.certificates} />
+                  {d.endsAt && d.certificates.length === 0 ? (
+                    <ReportedEnd at={d.endsAt} />
+                  ) : (
+                    <Serving items={d.certificates} />
+                  )}
                 </td>
               </tr>
             ))}
@@ -199,6 +204,30 @@ export function Platforms() {
       )}
       {list.data && <Pager offset={offset} limit={limit} total={list.data.total} onChange={setOffset} />}
     </main>
+  );
+}
+
+/** For a certificate that the platform describes but does not share. */
+function ReportedEnd({ at }: { at: string }) {
+  const days = (new Date(at).getTime() - Date.now()) / 86_400_000;
+  return (
+    <>
+      <span className={days <= 0 ? "status expired" : days <= 30 ? "status expiring" : undefined}>
+        {days <= 0 ? "Ended" : "Ends"} {fromNow(at)}
+      </span>
+      <small>{formatDate(at)}</small>
+    </>
+  );
+}
+
+function Covers({ names }: { names: string[] }) {
+  if (names.length === 0) return null;
+  const more = names.length - 3;
+  return (
+    <small title={names.join("\n")}>
+      Also covers {names.slice(0, 3).join(", ")}
+      {more > 0 && ` and ${more} more`}
+    </small>
   );
 }
 
