@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pheerlessliter/clusterfuck-clm/internal/certs"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
@@ -188,7 +189,7 @@ func (p pack) reported() (out []integrations.Reported) {
 		if c.Status != "active" || c.ExpiresOn == nil {
 			continue
 		}
-		r := integrations.Reported{ExternalID: c.ID, Names: c.Hosts, Issuer: c.Issuer, SignatureAlgorithm: c.Signature, NotAfter: *c.ExpiresOn}
+		r := integrations.Reported{ExternalID: c.ID, Names: c.Hosts, Issuer: certs.ReadableIssuer(c.Issuer), SignatureAlgorithm: c.Signature, NotAfter: *c.ExpiresOn}
 		if len(r.Names) == 0 {
 			r.Names = p.Hosts
 		}
