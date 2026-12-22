@@ -1,6 +1,6 @@
 // Package akamai reads certificates, where they are deployed and how their
-// renewals are going from Akamai's Certificate Provisioning System (CPS).
-// It only reads.
+// renewals are going from Akamai's Certificate Provisioning System (CPS). If an
+// admin allows it, it also installs new ones.
 // API reference: https://techdocs.akamai.com/cps/reference/api
 package akamai
 
@@ -26,13 +26,14 @@ import (
 var Kind = integrations.Kind{
 	ID:          "akamai",
 	Name:        "Akamai",
-	Description: "Reads certificates on the production network and shows renewals that are stuck. It changes nothing in Akamai.",
+	Description: "Reads certificates on the production network and shows renewals that are stuck. Can also install renewed certificates from another CA.",
 	Fields: []integrations.Field{
-		{Name: "host", Label: "Host", Help: "The host line of the API client's .edgerc file. The client needs read-only access to CPS."},
+		{Name: "host", Label: "Host", Help: "The host line of the API client's .edgerc file. The client needs access to CPS. Read-only is enough unless it installs certificates."},
 		{Name: "contracts", Label: "Contract IDs", Help: "Separate several with commas."},
 		{Name: "clientToken", Label: "Client token", Secret: true},
 		{Name: "accessToken", Label: "Access token", Secret: true},
 		{Name: "clientSecret", Label: "Client secret", Secret: true},
+		integrations.InstallingField,
 	},
 	Connect: func(s map[string]string) (any, error) {
 		host := strings.TrimSuffix(strings.TrimPrefix(strings.ToLower(s["host"]), "https://"), "/")
@@ -41,7 +42,11 @@ var Kind = integrations.Kind{
 			return nil, errors.New("the host must look like akab-example.luna.akamaiapis.net")
 		}
 		contracts := strings.FieldsFunc(s["contracts"], func(r rune) bool { return r == ',' || r == ' ' })
-		return New("https://"+host, contracts, s["clientToken"], s["accessToken"], s["clientSecret"])
+		c, err := New("https://"+host, contracts, s["clientToken"], s["accessToken"], s["clientSecret"])
+		if err != nil || s[integrations.InstallingSetting] != integrations.InstallingOn {
+			return c, err
+		}
+		return installer{c}, nil
 	},
 }
 
@@ -78,8 +83,8 @@ func New(base string, contracts []string, clientToken, accessToken, clientSecret
 	auth := credentials{clientToken, accessToken, clientSecret}
 	c.rest = &rest.Client{
 		System: "Akamai", Base: base,
-		Sign: func(r *http.Request, _ []byte) {
-			r.Header.Set("Authorization", auth.authorization(r, time.Now().UTC().Format("20060102T15:04:05-0700"), rand.Text()))
+		Sign: func(r *http.Request, body []byte) {
+			r.Header.Set("Authorization", auth.authorization(r, body, time.Now().UTC().Format("20060102T15:04:05-0700"), rand.Text()))
 		},
 		// CPS allows an account 35 requests a minute, shared with
 		// everything else that uses it. This leaves some for others.
@@ -111,9 +116,9 @@ type enrollment struct {
 	Network struct {
 		Secure string `json:"secureNetwork"`
 	} `json:"networkConfiguration"`
+	ChangeManagement bool `json:"changeManagement"`
 	// The last one is the most recent.
 	PendingChanges []struct {
-		Type     string `json:"changeType"`
 		Location string `json:"location"`
 	} `json:"pendingChanges"`
 }
@@ -178,6 +183,9 @@ func (c *Client) contract(ctx context.Context, contract string, known func(strin
 		if e.Network.Secure == "enhanced-tls" {
 			d.Place = "Enhanced TLS production network, enrollment " + string(e.ID)
 		}
+		// With two kinds of key there are two certificates to renew at once,
+		// which needs a person for now.
+		d.Installable = e.Authority == thirdParty && len(serving[e.ID]) == 1
 		if d.Renewal, err = c.renewal(ctx, e); err != nil {
 			return skipped, err
 		}
@@ -242,34 +250,46 @@ func (c *Client) download(ctx context.Context, enrollment id) (out []*x509.Certi
 	return out, skipped, nil
 }
 
+// thirdParty is the authority of an enrollment for certificates from any CA.
+const thirdParty = "third-party"
+
 // lateAfter is how overdue a renewal must be before it counts as failed.
 const lateAfter = 24 * time.Hour
+
+type change struct {
+	Inputs []struct {
+		Required bool   `json:"requiredToProceed"`
+		Update   string `json:"update"`
+	} `json:"allowedInput"`
+	Info struct {
+		State       string `json:"state"`
+		Description string `json:"description"`
+		Error       *struct {
+			Description string `json:"description"`
+		} `json:"error"`
+	} `json:"statusInfo"`
+}
+
+// latest looks up the most recent of the pending changes. There must be one.
+func (c *Client) latest(ctx context.Context, e enrollment) (id string, out change, err error) {
+	id = path.Base(e.PendingChanges[len(e.PendingChanges)-1].Location)
+	if !validID.MatchString(id) {
+		return id, out, fmt.Errorf("enrollment %s has a pending change without an ID", e.ID)
+	}
+	return id, out, c.get(ctx, "/enrollments/"+string(e.ID)+"/changes/"+id, "change.v2", &out)
+}
 
 func (c *Client) renewal(ctx context.Context, e enrollment) (integrations.Renewal, error) {
 	// Akamai cannot get a third-party certificate by itself: a person has to
 	// upload each new one.
-	r := integrations.Renewal{Automatic: e.Authority != "third-party", State: integrations.RenewalIdle, StartsAt: e.RenewsAt}
+	r := integrations.Renewal{Automatic: e.Authority != thirdParty, State: integrations.RenewalIdle, StartsAt: e.RenewsAt}
 	if len(e.PendingChanges) == 0 {
 		if e.RenewsAt != nil && time.Since(*e.RenewsAt) > lateAfter {
 			r.State, r.Detail = integrations.RenewalFailed, "The renewal is overdue and Akamai has not started it."
 		}
 		return r, nil
 	}
-	latest := e.PendingChanges[len(e.PendingChanges)-1]
-	change := path.Base(latest.Location)
-	if !validID.MatchString(change) {
-		return r, fmt.Errorf("enrollment %s has a pending change without an ID", e.ID)
-	}
-	var status struct {
-		Info struct {
-			State       string `json:"state"`
-			Description string `json:"description"`
-			Error       *struct {
-				Description string `json:"description"`
-			} `json:"error"`
-		} `json:"statusInfo"`
-	}
-	err := c.get(ctx, "/enrollments/"+string(e.ID)+"/changes/"+change, "change.v2", &status)
+	_, status, err := c.latest(ctx, e)
 	if errors.Is(err, rest.ErrNotFound) {
 		return r, nil // finished a moment ago
 	}

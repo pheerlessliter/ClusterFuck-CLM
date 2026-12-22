@@ -42,8 +42,11 @@ func TestIssue(t *testing.T) {
 			w.Write(all[0])
 		case "/csr/1/status":
 			w.Write([]byte(answer))
-		case "/certificates/c1":
-			w.Write([]byte(`{"pem":"PEM"}`))
+		case "/certificates/c1/pem":
+			if r.URL.RawQuery != "chain=true" {
+				t.Errorf("asked for %s", r.URL)
+			}
+			w.Write([]byte("PEM"))
 		default:
 			http.NotFound(w, r)
 		}

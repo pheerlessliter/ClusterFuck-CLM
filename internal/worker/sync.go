@@ -142,24 +142,32 @@ func Connect(ctx context.Context, q store.Querier, kinds []integrations.Kind, bo
 	return connection, kind, err
 }
 
+// ErrNotInstalling means that an admin has not let certificates be installed.
+var ErrNotInstalling = errors.New("installing certificates is turned off for this integration")
+
 // ErrNotIssuing means that an admin has not let people request certificates.
 var ErrNotIssuing = errors.New("requesting certificates is turned off for this integration")
 
 // Issuer is Connect for requesting certificates.
 func Issuer(ctx context.Context, q store.Querier, kinds []integrations.Kind, box *secrets.Box, id uuid.UUID) (integrations.Issuer, error) {
+	return connectAs[integrations.Issuer](ctx, q, kinds, box, id, ErrNotIssuing)
+}
+
+// connectAs is Connect for something that an admin has to turn on.
+func connectAs[T any](ctx context.Context, q store.Querier, kinds []integrations.Kind, box *secrets.Box, id uuid.UUID, off error) (out T, err error) {
 	var enabled bool
 	if err := q.QueryRow(ctx, `SELECT enabled FROM integrations WHERE id = $1`, id).Scan(&enabled); err != nil {
-		return nil, err
+		return out, err
 	}
 	connection, _, err := Connect(ctx, q, kinds, box, id)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
-	ca, ok := connection.(integrations.Issuer)
+	out, ok := connection.(T)
 	if !ok || !enabled {
-		return nil, ErrNotIssuing
+		return out, off
 	}
-	return ca, nil
+	return out, nil
 }
 
 func (w *Worker) syncCertificates(ctx context.Context, id uuid.UUID, lister integrations.CertificateLister) (int, error) {
@@ -277,15 +285,15 @@ func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d i
 	var id uuid.UUID
 	r := d.Renewal
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at, names, ends_at, in_use)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at, names, ends_at, in_use, installable)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 		ON CONFLICT (integration_id, external_id) DO UPDATE SET name = EXCLUDED.name, place = EXCLUDED.place,
 			auto_renews = EXCLUDED.auto_renews, renewal_state = EXCLUDED.renewal_state, renewal_detail = EXCLUDED.renewal_detail,
-			renewal_starts_at = EXCLUDED.renewal_starts_at, names = EXCLUDED.names, ends_at = EXCLUDED.ends_at, in_use = EXCLUDED.in_use, last_seen = now(),
+			renewal_starts_at = EXCLUDED.renewal_starts_at, names = EXCLUDED.names, ends_at = EXCLUDED.ends_at, in_use = EXCLUDED.in_use, installable = EXCLUDED.installable, last_seen = now(),
 			renewal_since = CASE WHEN (old.renewal_state, old.renewal_detail) = (EXCLUDED.renewal_state, EXCLUDED.renewal_detail)
 				THEN old.renewal_since ELSE now() END
 		RETURNING id`,
-		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt, append([]string{}, d.Names...), d.EndsAt, !d.Unused).Scan(&id); err != nil {
+		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt, append([]string{}, d.Names...), d.EndsAt, !d.Unused, d.Installable).Scan(&id); err != nil {
 		return err
 	}
 	serving := slices.Clone(d.Known)
@@ -296,14 +304,31 @@ func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d i
 		}
 		serving = append(serving, parsed.SHA256)
 	}
+	return saveServing(ctx, tx, id, serving)
+}
+
+// saveServing saves which certificates a deployment serves, by fingerprint.
+func saveServing(ctx context.Context, tx pgx.Tx, id uuid.UUID, serving []string) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO sightings (certificate_id, source, integration_id, deployment_id)
-		SELECT id, 'integration', $1, $2 FROM certificates WHERE sha256 = ANY($3)
-		ON CONFLICT ON CONSTRAINT sightings_once DO UPDATE SET last_seen = now(), current = true`, integrationID, id, serving); err != nil {
+		SELECT c.id, 'integration', d.integration_id, d.id FROM certificates c, deployments d WHERE d.id = $1 AND c.sha256 = ANY($2)
+		ON CONFLICT ON CONSTRAINT sightings_once DO UPDATE SET last_seen = now(), current = true`, id, serving); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `UPDATE sightings SET current = false
-		WHERE deployment_id = $1 AND current AND certificate_id NOT IN (SELECT id FROM certificates WHERE sha256 = ANY($2))`, id, serving)
+	if _, err := tx.Exec(ctx, `UPDATE sightings SET current = false
+		WHERE deployment_id = $1 AND current AND certificate_id NOT IN (SELECT id FROM certificates WHERE sha256 = ANY($2))`, id, serving); err != nil {
+		return err
+	}
+	// Someone may have finished on the platform what was given up here.
+	_, err := tx.Exec(ctx, `
+		WITH done AS (
+			UPDATE certificate_requests r SET status = 'installed', detail = '', step_at = now()
+			FROM sightings s, managed_certificates m
+			WHERE r.deployment_id = $1 AND r.status IN ('failed', 'rejected') AND s.deployment_id = $1 AND s.current
+				AND s.certificate_id = r.certificate_id AND m.id = r.managed_id AND m.certificate_id = r.replaces_id
+			RETURNING r.managed_id, r.certificate_id)
+		UPDATE managed_certificates m SET certificate_id = done.certificate_id FROM done WHERE m.id = done.managed_id
+			AND NOT EXISTS (SELECT 1 FROM managed_certificates o WHERE o.certificate_id = done.certificate_id)`, id)
 	return err
 }
 

@@ -260,8 +260,8 @@ paths:
       summary: Ask the CA for a new certificate with the same names
       description: |
         Starts at once if your team owns the certificate. Otherwise it waits for
-        the owning team or an operator. The new certificate is not installed
-        anywhere.
+        the owning team or an operator. If an integration can install it where the
+        old one is served, that follows, and `installsOn` says where.
       x-min-role: member
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
@@ -286,7 +286,7 @@ paths:
       summary: Renew this certificate before it ends, or stop doing so
       description: |
         For the owning team and admins. A renewal starts once the certificate
-        counts as `expiring`. The key of the new certificate is made here.
+        counts as `expiring`, or once the platform that serves it asks for a new one.
       x-min-role: member
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
@@ -298,6 +298,7 @@ paths:
               required: [automatic]
               properties:
                 automatic: { type: boolean }
+                goesLive: { type: boolean, description: "Whether to put new certificates live without asking first. A warning from the platform still asks. Leave it out to keep it as it is" }
       responses:
         "204": { description: Changed }
         default: { $ref: "#/components/responses/Error" }
@@ -410,6 +411,9 @@ paths:
         For the owning team and operators, but not for whoever made the request,
         who can only withdraw it. In an emergency an admin can approve their own
         request with a reason, which sends an alert.
+
+        For a request with the status `needs_go_ahead`, this answers the question
+        in `detail`. The owning team and operators can, whoever started it.
       x-min-role: member
       parameters: [{ $ref: "#/components/parameters/Id" }]
       requestBody:
@@ -1078,20 +1082,25 @@ components:
         required: { type: boolean }
     CertificateRequest:
       type: object
-      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason]
+      required: [id, names, renewal, status, detail, requester, decidedBy, decisionNote, integration, installsOn, profile, owner, keyType, keyStored, createdAt, finishedAt, replaces, certificateId, canApprove, canWithdraw, needsReason]
       properties:
         id: { type: string, format: uuid }
         names: { type: array, items: { type: string } }
         renewal: { type: boolean, description: False for the first certificate with these names }
         status:
           type: string
-          enum: [needs_approval, queued, sending, waiting, issued, failed, rejected]
-          description: "`waiting` means that the CA has it"
+          enum: [needs_approval, queued, preparing, sending, waiting, installing, needs_go_ahead, issued, installed, failed, rejected]
+          description: |
+            `preparing` means that the platform makes the key, `waiting` that the
+            CA has the request, `installing` that the platform has the certificate
+            or gets it next, and `needs_go_ahead` that it asks something first. It
+            ends as `installed` if `installsOn` is set, and as `issued` if not.
         detail: { type: string, description: "What it waits for, or why it failed. Can be empty" }
         requester: { type: string }
         decidedBy: { type: string, nullable: true }
         decisionNote: { type: string }
         integration: { type: string, nullable: true, description: "Name of the integration with the CA. Null if it was removed" }
+        installsOn: { type: string, nullable: true, example: "Akamai: www.example.com", description: "Where the new certificate gets installed. Null if you have to do that yourself" }
         profile: { type: string, description: Empty if the certificate was first made elsewhere }
         owner:
           type: object
@@ -1117,11 +1126,13 @@ components:
         total: { type: integer }
     CertificateRenewal:
       type: object
-      required: [available, reason, automatic, canChange, needsApproval, newerId, request, keyStored, canGetKey]
+      required: [available, reason, automatic, installsOn, goesLive, canChange, needsApproval, newerId, request, keyStored, canGetKey]
       properties:
         available: { type: boolean, description: Whether it can be renewed from here }
         reason: { type: string, description: Why not. Empty if it can }
         automatic: { type: boolean }
+        installsOn: { type: string, nullable: true, description: "Where a renewal gets installed. Null if you have to do that yourself" }
+        goesLive: { type: boolean, description: Whether it goes live there without asking first }
         canChange: { type: boolean, description: Whether you may turn automatic renewal on or off }
         needsApproval: { type: boolean, description: Whether a renewal that you start waits for someone else }
         newerId: { type: string, format: uuid, nullable: true, description: The certificate that this one was renewed with }

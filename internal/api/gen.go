@@ -20,8 +20,12 @@ import (
 // Defines values for CertificateRequestStatus.
 const (
 	CertificateRequestStatusFailed        CertificateRequestStatus = "failed"
+	CertificateRequestStatusInstalled     CertificateRequestStatus = "installed"
+	CertificateRequestStatusInstalling    CertificateRequestStatus = "installing"
 	CertificateRequestStatusIssued        CertificateRequestStatus = "issued"
 	CertificateRequestStatusNeedsApproval CertificateRequestStatus = "needs_approval"
+	CertificateRequestStatusNeedsGoAhead  CertificateRequestStatus = "needs_go_ahead"
+	CertificateRequestStatusPreparing     CertificateRequestStatus = "preparing"
 	CertificateRequestStatusQueued        CertificateRequestStatus = "queued"
 	CertificateRequestStatusRejected      CertificateRequestStatus = "rejected"
 	CertificateRequestStatusSending       CertificateRequestStatus = "sending"
@@ -33,9 +37,17 @@ func (e CertificateRequestStatus) Valid() bool {
 	switch e {
 	case CertificateRequestStatusFailed:
 		return true
+	case CertificateRequestStatusInstalled:
+		return true
+	case CertificateRequestStatusInstalling:
+		return true
 	case CertificateRequestStatusIssued:
 		return true
 	case CertificateRequestStatusNeedsApproval:
+		return true
+	case CertificateRequestStatusNeedsGoAhead:
+		return true
+	case CertificateRequestStatusPreparing:
 		return true
 	case CertificateRequestStatusQueued:
 		return true
@@ -408,6 +420,12 @@ type CertificateRenewal struct {
 	CanChange bool `json:"canChange"`
 	CanGetKey bool `json:"canGetKey"`
 
+	// GoesLive Whether it goes live there without asking first
+	GoesLive bool `json:"goesLive"`
+
+	// InstallsOn Where a renewal gets installed. Null if you have to do that yourself
+	InstallsOn *string `json:"installsOn"`
+
 	// KeyStored Whether its private key is kept here
 	KeyStored bool `json:"keyStored"`
 
@@ -443,6 +461,11 @@ type CertificateRequest struct {
 	FinishedAt *time.Time         `json:"finishedAt"`
 	Id         openapi_types.UUID `json:"id"`
 
+	// InstallsOn Where the new certificate gets installed. Null if you have to do that yourself
+	//
+	// Example: Akamai: www.example.com
+	InstallsOn *string `json:"installsOn"`
+
 	// Integration Name of the integration with the CA. Null if it was removed
 	Integration *string `json:"integration"`
 
@@ -468,11 +491,17 @@ type CertificateRequest struct {
 	Replaces  *openapi_types.UUID `json:"replaces"`
 	Requester string              `json:"requester"`
 
-	// Status `waiting` means that the CA has it
+	// Status `preparing` means that the platform makes the key, `waiting` that the
+	// CA has the request, `installing` that the platform has the certificate
+	// or gets it next, and `needs_go_ahead` that it asks something first. It
+	// ends as `installed` if `installsOn` is set, and as `issued` if not.
 	Status CertificateRequestStatus `json:"status"`
 }
 
-// CertificateRequestStatus `waiting` means that the CA has it
+// CertificateRequestStatus `preparing` means that the platform makes the key, `waiting` that the
+// CA has the request, `installing` that the platform has the certificate
+// or gets it next, and `needs_go_ahead` that it asks something first. It
+// ends as `installed` if `installsOn` is set, and as `issued` if not.
 type CertificateRequestStatus string
 
 // CertificateRequestPage defines model for CertificateRequestPage.
@@ -937,6 +966,9 @@ type ImportCertificatesJSONBody struct {
 // SetAutomaticRenewalJSONBody defines body for SetAutomaticRenewal for application/json ContentType.
 type SetAutomaticRenewalJSONBody struct {
 	Automatic bool `json:"automatic"`
+
+	// GoesLive Whether to put new certificates live without asking first. A warning from the platform still asks. Leave it out to keep it as it is
+	GoesLive *bool `json:"goesLive,omitempty"`
 }
 
 // SetCertificateOwnerJSONBody defines body for SetCertificateOwner for application/json ContentType.

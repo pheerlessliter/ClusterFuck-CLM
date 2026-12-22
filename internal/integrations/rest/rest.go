@@ -41,10 +41,19 @@ type Client struct {
 	Busy time.Duration
 	// Backoff is the first wait after other failures. The default is 2s.
 	Backoff time.Duration
+}
 
+// turn is when the next request to a system may start. Clients for the same
+// address share it, because they share its quota.
+type turn struct {
 	mu   sync.Mutex
 	next time.Time
 }
+
+var turns sync.Map // from Client.Base to *turn
+
+// Format is the media types of a request that is not plain JSON.
+type Format struct{ Content, Accept string }
 
 var transport = &http.Client{
 	Timeout: 60 * time.Second,
@@ -52,7 +61,8 @@ var transport = &http.Client{
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 }
 
-// Call sends in, if it is not nil, and decodes the answer into out. It is only
+// Call sends in, if it is not nil, and decodes the answer into out, or keeps it
+// as it is if out is a *[]byte. It is only
 // for requests that read, because it repeats the ones that fail.
 func (c *Client) Call(ctx context.Context, method, path, accept string, in, out any) error {
 	backoff := c.Backoff
@@ -63,7 +73,7 @@ func (c *Client) Call(ctx context.Context, method, path, accept string, in, out 
 		if err := c.takeTurn(ctx); err != nil {
 			return err
 		}
-		wait, err := c.once(ctx, method, path, accept, in, out)
+		wait, err := c.once(ctx, method, path, Format{Accept: accept}, in, out)
 		if err == nil || wait < 0 || attempt == 4 {
 			return err
 		}
@@ -77,11 +87,15 @@ func (c *Client) Call(ctx context.Context, method, path, accept string, in, out 
 // while the system says that it is too busy. It returns an integrations.Unsure
 // if the system may have done it all the same.
 func (c *Client) Change(ctx context.Context, method, path string, in, out any) error {
+	return c.ChangeAs(ctx, method, path, Format{Accept: "application/json"}, in, out)
+}
+
+func (c *Client) ChangeAs(ctx context.Context, method, path string, as Format, in, out any) error {
 	for attempt := 1; ; attempt++ {
 		if err := c.takeTurn(ctx); err != nil {
 			return err
 		}
-		wait, err := c.once(ctx, method, path, "application/json", in, out)
+		wait, err := c.once(ctx, method, path, as, in, out)
 		var refused refusal
 		if err != nil && !errors.As(err, &refused) {
 			return &integrations.Unsure{Err: err}
@@ -96,14 +110,19 @@ func (c *Client) Change(ctx context.Context, method, path string, in, out any) e
 }
 
 func (c *Client) takeTurn(ctx context.Context) error {
-	c.mu.Lock()
-	turn := time.Now()
-	if c.next.After(turn) {
-		turn = c.next
+	if c.Every == 0 {
+		return ctx.Err()
 	}
-	c.next = turn.Add(c.Every)
-	c.mu.Unlock()
-	return sleep(ctx, time.Until(turn))
+	shared, _ := turns.LoadOrStore(c.Base, &turn{})
+	t := shared.(*turn)
+	t.mu.Lock()
+	mine := time.Now()
+	if t.next.After(mine) {
+		mine = t.next
+	}
+	t.next = mine.Add(c.Every)
+	t.mu.Unlock()
+	return sleep(ctx, time.Until(mine))
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -116,7 +135,7 @@ func sleep(ctx context.Context, d time.Duration) error {
 }
 
 // once returns a negative wait if trying again would not help.
-func (c *Client) once(ctx context.Context, method, path, accept string, in, out any) (wait time.Duration, err error) {
+func (c *Client) once(ctx context.Context, method, path string, as Format, in, out any) (wait time.Duration, err error) {
 	var body []byte
 	if in != nil {
 		if body, err = json.Marshal(in); err != nil {
@@ -128,9 +147,13 @@ func (c *Client) once(ctx context.Context, method, path, accept string, in, out 
 		return -1, err
 	}
 	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		content := as.Content
+		if content == "" {
+			content = "application/json"
+		}
+		req.Header.Set("Content-Type", content)
 	}
-	req.Header.Set("Accept", accept)
+	req.Header.Set("Accept", as.Accept)
 	c.Sign(req, body)
 
 	res, err := transport.Do(req)
@@ -156,8 +179,14 @@ func (c *Client) once(ctx context.Context, method, path, accept string, in, out 
 	if res.StatusCode >= 400 && res.StatusCode < 500 {
 		defer func() { err = refusal{err, res.StatusCode} }()
 	}
+	raw, isRaw := out.(*[]byte)
 	switch {
-	case res.StatusCode == http.StatusOK:
+	case out == nil && res.StatusCode/100 == 2:
+		return 0, nil
+	case res.StatusCode == http.StatusOK && isRaw:
+		*raw = data
+		return 0, nil
+	case res.StatusCode == http.StatusOK || method != http.MethodGet && res.StatusCode == http.StatusAccepted:
 		if err := json.Unmarshal(data, out); err != nil {
 			return -1, fmt.Errorf("the answer from %s could not be read: %w", c.System, err)
 		}
@@ -187,6 +216,7 @@ func reason(body []byte) string {
 	var answer struct {
 		Message string `json:"message"`
 		Error   any    `json:"error"`
+		Detail  string `json:"detail"` // RFC 9457
 	}
 	if json.Unmarshal(body, &answer) != nil {
 		return ""
@@ -194,6 +224,9 @@ func reason(body []byte) string {
 	why := answer.Message
 	if text, ok := answer.Error.(string); ok && why == "" {
 		why = text
+	}
+	if why == "" {
+		why = answer.Detail
 	}
 	if len(why) > 500 {
 		why = why[:500] + "…"

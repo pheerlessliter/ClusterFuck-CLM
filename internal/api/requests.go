@@ -31,19 +31,26 @@ func (i *identity) canApprove(owner, requestedBy *uuid.UUID) (may, needsReason b
 	return may, false
 }
 
+// canGoLive is who may say yes when a platform is about to change. The renewal
+// itself is approved by then, so whoever asked for it can do this.
+func (i *identity) canGoLive(owner *uuid.UUID) bool {
+	return i.Role.atLeast(Operator) || i.Role.atLeast(Member) && i.in(owner)
+}
+
 const requestQuery = `
 	SELECT r.id, m.names, r.renewal, r.status, r.detail, r.requester, r.decided_by, r.decision_note, i.name, m.profile_name,
-	       m.key_type, r.private_key IS NOT NULL OR r.csr IS NULL, r.created_at, r.finished_at, r.replaces_id, r.certificate_id,
-	       m.owner_team_id, t.name, r.requested_by
+	       m.key_type, r.private_key IS NOT NULL OR r.csr IS NULL AND NOT r.installs, r.created_at, r.finished_at, r.replaces_id, r.certificate_id,
+	       m.owner_team_id, t.name, r.requested_by, p.name || ': ' || d.name
 	FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id
-		LEFT JOIN integrations i ON i.id = m.integration_id LEFT JOIN teams t ON t.id = m.owner_team_id `
+		LEFT JOIN integrations i ON i.id = m.integration_id LEFT JOIN teams t ON t.id = m.owner_team_id
+		LEFT JOIN deployments d ON d.id = r.deployment_id LEFT JOIN integrations p ON p.id = d.integration_id `
 
 func requestScanner(id *identity) pgx.RowToFunc[CertificateRequest] {
 	return func(row pgx.CollectableRow) (r CertificateRequest, err error) {
 		var owner, requestedBy *uuid.UUID
 		var ownerName *string
 		if err := row.Scan(&r.Id, &r.Names, &r.Renewal, &r.Status, &r.Detail, &r.Requester, &r.DecidedBy, &r.DecisionNote, &r.Integration, &r.Profile,
-			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy); err != nil {
+			&r.KeyType, &r.KeyStored, &r.CreatedAt, &r.FinishedAt, &r.Replaces, &r.CertificateId, &owner, &ownerName, &requestedBy, &r.InstallsOn); err != nil {
 			return r, err
 		}
 		if owner != nil {
@@ -55,6 +62,9 @@ func requestScanner(id *identity) pgx.RowToFunc[CertificateRequest] {
 		if r.Status == CertificateRequestStatusNeedsApproval {
 			r.CanApprove, r.NeedsReason = id.canApprove(owner, requestedBy)
 			r.CanWithdraw = requestedBy != nil && *requestedBy == id.UserID
+		}
+		if r.Status == CertificateRequestStatusNeedsGoAhead {
+			r.CanApprove = id.canGoLive(owner)
 		}
 		return r, nil
 	}
@@ -256,8 +266,11 @@ func addRequest(ctx context.Context, tx pgx.Tx, managed uuid.UUID, renewal, appr
 	}
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `
-		INSERT INTO certificate_requests (managed_id, renewal, status, requested_by, requester, idempotency_key, csr, public_key, replaces_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, (SELECT certificate_id FROM managed_certificates WHERE id = $1)) RETURNING id`,
+		INSERT INTO certificate_requests (managed_id, renewal, status, requested_by, requester, idempotency_key, csr, public_key, replaces_id, installs, deployment_id)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, m.certificate_id, d.id IS NOT NULL, d.id
+		-- With your own key, it cannot be installed where the platform makes the key.
+		FROM managed_certificates m LEFT JOIN deployments d ON $7::text IS NULL AND d.id = install_target(m.certificate_id)
+		WHERE m.id = $1 RETURNING id`,
 		managed, renewal, status, me.UserID, me.actor(), key, text, publicKey).Scan(&id)
 	if violates(err, "certificate_requests_one_open") {
 		return CertificateRequest{}, problem(http.StatusConflict, "in_progress", "A renewal of this certificate is already in progress")
@@ -280,6 +293,9 @@ type renewable struct {
 	Integration *uuid.UUID // the CA that can renew it
 	CAName      *string    // the CA that has it, even if it cannot
 	KeyStored   bool
+	InstallsOn  *string
+	GoesLive    bool
+	Waits       bool // it is not installed yet, and Current is still in use
 }
 
 func getRenewable(ctx context.Context, q store.Querier, id uuid.UUID) (r renewable, err error) {
@@ -287,7 +303,10 @@ func getRenewable(ctx context.Context, q store.Querier, id uuid.UUID) (r renewab
 		SELECT c.name, c.dns_names, c.key_type, c.owner_team_id, m.id, m.certificate_id, COALESCE(m.automatic, false),
 			ca.id, (SELECT i.name FROM sightings s JOIN integrations i ON i.id = s.integration_id
 				WHERE s.certificate_id = c.id AND s.external_id IS NOT NULL ORDER BY i.settings ? $2 DESC LIMIT 1),
-			EXISTS (SELECT 1 FROM certificate_requests WHERE certificate_id = c.id AND private_key IS NOT NULL)
+			EXISTS (SELECT 1 FROM certificate_requests WHERE certificate_id = c.id AND private_key IS NOT NULL),
+			(SELECT i.name || ': ' || d.name FROM deployments d JOIN integrations i ON i.id = d.integration_id WHERE d.id = install_target(c.id)),
+			COALESCE(m.goes_live, false),
+			EXISTS (SELECT 1 FROM certificate_requests WHERE certificate_id = c.id AND installs AND status <> 'installed' AND replaces_id = m.certificate_id)
 		FROM certificates c
 		LEFT JOIN managed_certificates m ON m.id = COALESCE(
 			(SELECT id FROM managed_certificates WHERE certificate_id = c.id),
@@ -314,6 +333,9 @@ func (r renewable) names() ([]string, error) {
 
 // unavailable says why it cannot be renewed from here.
 func (r renewable) unavailable(id uuid.UUID) string {
+	if r.Waits {
+		return "It is not installed yet. Its renewal is on the page of the certificate that it replaces"
+	}
 	if r.Current != nil && *r.Current != id {
 		return "A newer certificate already replaced this one"
 	}
@@ -338,10 +360,11 @@ func (s *Server) renewal(ctx context.Context, id uuid.UUID) (out CertificateRene
 	out.Reason = r.unavailable(id)
 	out.Available = out.Reason == ""
 	newest := r.Current == nil || *r.Current == id
-	if !newest {
+	if !newest && !r.Waits {
 		out.NewerId = r.Current
 	}
 	out.Automatic = r.Automatic && newest
+	out.InstallsOn, out.GoesLive = r.InstallsOn, r.GoesLive && newest
 	out.CanChange = me.canAutomate(r.Owner)
 	out.NeedsApproval = !me.in(r.Owner)
 	out.KeyStored = r.KeyStored
@@ -357,7 +380,7 @@ func (s *Server) renewal(ctx context.Context, id uuid.UUID) (out CertificateRene
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, nil
 	}
-	if latest.Status != CertificateRequestStatusIssued {
+	if latest.Status != CertificateRequestStatusIssued && latest.Status != CertificateRequestStatusInstalled {
 		out.Request = &latest
 	}
 	return out, err
@@ -433,13 +456,14 @@ func (s *Server) SetAutomaticRenewal(ctx context.Context, r SetAutomaticRenewalR
 			return "", nil, problem(http.StatusForbidden, "not_owner", "Only the owning team or an admin can change this")
 		}
 		// It can always be turned off, even if it can no longer be renewed.
-		if r.Body.Automatic {
+		goesLive := r.Body.GoesLive != nil && *r.Body.GoesLive
+		if r.Body.Automatic || goesLive {
 			if cert, _, _, err = manage(ctx, tx, r.Id); err != nil {
 				return "", nil, err
 			}
 		}
-		_, err = tx.Exec(ctx, `UPDATE managed_certificates SET automatic = $2 WHERE certificate_id = $1`, r.Id, r.Body.Automatic)
-		return cert.Name, map[string]any{"automatic": r.Body.Automatic}, err
+		_, err = tx.Exec(ctx, `UPDATE managed_certificates SET automatic = $2, goes_live = COALESCE($3, goes_live) WHERE certificate_id = $1`, r.Id, r.Body.Automatic, r.Body.GoesLive)
+		return cert.Name, map[string]any{"automatic": r.Body.Automatic, "goesLive": r.Body.GoesLive}, err
 	})
 	return SetAutomaticRenewal204Response{}, err
 }
@@ -449,6 +473,14 @@ func (s *Server) DecideCertificateRequest(ctx context.Context, r DecideCertifica
 	reason := ""
 	if r.Body.Reason != nil {
 		reason = strings.TrimSpace(*r.Body.Reason)
+	}
+	var now string
+	if err := s.Store.QueryRow(ctx, `SELECT status FROM certificate_requests WHERE id = $1`, r.Id).Scan(&now); err != nil {
+		return nil, err
+	}
+	if now == "needs_go_ahead" {
+		out, err := s.goAhead(ctx, r.Id, r.Body.Approve, reason)
+		return DecideCertificateRequest200JSONResponse(out), err
 	}
 	action := "certificate.request_rejected"
 	if r.Body.Approve {
@@ -494,6 +526,48 @@ func (s *Server) DecideCertificateRequest(ctx context.Context, r DecideCertifica
 		return out.Names[0], map[string]any{"requester": requester, "reason": reason, "override": override}, nil
 	})
 	return DecideCertificateRequest200JSONResponse(out), err
+}
+
+// goAhead answers the question that a platform, or the worker, has about an
+// installation.
+func (s *Server) goAhead(ctx context.Context, id uuid.UUID, yes bool, reason string) (out CertificateRequest, err error) {
+	me := identityFrom(ctx)
+	action := "certificate.go_ahead_refused"
+	if yes {
+		action = "certificate.go_ahead_given"
+	}
+	err = s.change(ctx, action, func(tx pgx.Tx) (string, map[string]any, error) {
+		var status, question string
+		var owner *uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT r.status, r.detail, m.owner_team_id
+			FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id WHERE r.id = $1 FOR UPDATE OF r`, id).
+			Scan(&status, &question, &owner); err != nil {
+			return "", nil, err
+		}
+		if status != "needs_go_ahead" {
+			return "", nil, problem(http.StatusConflict, "already_decided", "This request no longer waits for an answer")
+		}
+		if !me.canGoLive(owner) {
+			return "", nil, problem(http.StatusForbidden, "not_approver", "Only the owning team or an operator can decide this")
+		}
+		change := `UPDATE certificate_requests SET status = 'rejected', detail = '', decided_by = $2, decision_note = $3,
+			finished_at = now(), step_at = now() WHERE id = $1`
+		args := []any{id, me.actor(), reason}
+		if yes {
+			change = `UPDATE certificate_requests SET status = CASE WHEN certificate_id IS NULL THEN 'preparing' ELSE 'installing' END,
+				detail = '', accepted = $2, step_at = now(), next_try_at = now() WHERE id = $1`
+			args = []any{id, question}
+		}
+		if _, err := tx.Exec(ctx, change, args...); err != nil {
+			return "", nil, err
+		}
+		out, err = oneRequest(ctx, tx, id)
+		if err != nil {
+			return "", nil, err
+		}
+		return out.Names[0], map[string]any{"question": question, "reason": reason}, nil
+	})
+	return out, err
 }
 
 func (s *Server) GetPrivateKey(ctx context.Context, r GetPrivateKeyRequestObject) (GetPrivateKeyResponseObject, error) {

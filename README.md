@@ -4,9 +4,9 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus read-only HydrantID, Akamai,
-Cloudflare, Netlify and AWS integrations. It can request and renew HydrantID
-certificates, but does not install them anywhere yet.
+teams, roles and an audit log, plus HydrantID, Akamai, Cloudflare, Netlify and
+AWS integrations. It can request and renew HydrantID certificates, and install
+the renewed ones on Akamai. Everything else is read-only.
 
 ## Try it
 
@@ -95,7 +95,7 @@ whose nameservers are really in use.
 
 For NS1, create an API key that can only view zones.
 
-For Akamai, create an API client with read-only access to CPS, and give the
+For Akamai, create an API client with access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so
 this stays under that: the first sync takes about a minute for every 24
 certificates, and later ones only download what is new.
@@ -129,11 +129,36 @@ their certificate ends.
 
 With automatic renewal on, a new certificate is requested once the old one counts
 as expiring: in the last third of its life, and at most 30 days before the end.
-Nothing is installed yet, so the old one keeps raising alerts while it is served.
+Unless it is installed as described below, that is up to you, and the old one keeps
+raising alerts while it is served.
 
 If the connection breaks while a CA is answering, the request is marked as failed
 and never repeated by itself that day, because the CA may have issued the certificate.
 If it did, the next sync finds it and completes the request.
+
+### Installing on Akamai
+
+Off until an admin sets **Install renewed certificates** to `on` for the Akamai
+integration. Its API client then needs read and write access to CPS. This works for
+third-party enrollments with one certificate. Those with both an RSA and an ECDSA
+certificate still need a person, and so do new enrollments.
+
+Renewing a certificate that such an enrollment serves then does all of this:
+
+1. Akamai makes the key and a signing request. If it has not started a renewal by
+   itself yet, it is asked to.
+2. The CA issues the certificate, and it is uploaded to Akamai.
+3. Someone from the owning team, or an operator, gives the go-ahead. If change
+   management is on for the enrollment, the certificate is on the staging network by
+   then. If it is off, the question comes before the upload.
+4. The renewal is done once Akamai's production network serves the new certificate.
+
+The owning team can let certificates go live without step 3. A warning from Akamai
+still asks. With automatic renewal on, this starts as soon as Akamai asks for a new
+certificate.
+
+If something fails or you stop it, renewing again carries on from there. It does
+not get a second certificate from the CA if the first one can still be used.
 
 ## Alerts
 
@@ -145,7 +170,7 @@ is no longer a problem. It gets nothing when nothing changed.
 | --- | --- |
 | Certificates | 30, 14, 7, 3 and 1 days before they end, then when they end. Sooner than 30 days for short-lived ones. Also when one in use is revoked |
 | Certificates that a platform renews by itself | Only when the renewal is stuck, or 14 days are left |
-| Renewals from here | When one fails, needs approval, or waits for the CA for more than a day |
+| Renewals from here | When one fails, needs approval or a go-ahead, or waits for the CA or a platform for more than a day |
 | Domain validations | On the same days as certificates |
 | Hostnames | When the certificate served is wrong, or two checks in a row cannot connect |
 | Integrations | After 6 hours without a complete sync |
