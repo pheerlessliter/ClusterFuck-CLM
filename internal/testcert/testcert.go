@@ -33,6 +33,11 @@ func NewCA(t testing.TB) *CA {
 	return &CA{must(x509.ParseCertificate(der))(t), key}
 }
 
+// PEM is the certificate of the CA itself.
+func (ca *CA) PEM() string {
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Cert.Raw}))
+}
+
 func (ca *CA) Pool() *x509.CertPool {
 	pool := x509.NewCertPool()
 	pool.AddCert(ca.Cert)

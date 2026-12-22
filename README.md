@@ -4,9 +4,9 @@ Open source certificate lifecycle management: one place to see every
 certificate, where it is really being served, who owns it and when it ends.
 
 **Status: early.** The foundation works: inventory, import, hostname checks,
-teams, roles and an audit log, plus HydrantID, Let's Encrypt, Akamai, Cloudflare,
-Netlify, AWS and NS1 integrations. It can request and renew certificates from
-HydrantID and Let's Encrypt, and install the renewed ones on Akamai. Everything
+teams, roles and an audit log, plus HydrantID, DigiCert, Let's Encrypt, Akamai,
+Cloudflare, Netlify, AWS and NS1 integrations. It can request and renew certificates
+from HydrantID, DigiCert and Let's Encrypt, and install the renewed ones on Akamai. Everything
 else is read-only.
 
 ## Try it
@@ -40,6 +40,7 @@ first start.
 | System | What it brings in |
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
+| DigiCert | The same from CertCentral, for server certificates |
 | Let's Encrypt, or another CA with ACME | Nothing by itself. It issues the certificates that you request here |
 | AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, renewals that are stuck or need you, and which account hosts each Route 53 zone |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
@@ -59,6 +60,10 @@ private keys that were made here are lost.
 
 For HydrantID, create an API key for a user who can only read, unless you want to
 request certificates too. The key sees the certificates that user sees.
+
+For DigiCert, a View Only API key is enough to read. DigiCert does not say when an
+order was revoked, so the date shown is when it was first seen here, and it does not
+say here if only one certificate of an order was revoked.
 
 AWS can be read in three ways:
 
@@ -142,6 +147,22 @@ old one keeps raising alerts while it is served.
 If the connection breaks while a CA is answering, the request is marked as failed
 and never repeated by itself that day, because the CA may have issued the certificate.
 If it did, the next sync finds it and completes the request.
+
+### DigiCert
+
+You can order the OV and EV products of your account. The key then needs to be allowed
+to order, and an order can cost money. DigiCert has an approval step of its own; the
+integration's settings decide whether requests from here skip it.
+
+A renewal first uses what is already paid for: while the order has more than 90 days
+left, it is a reissue of that order, and the old certificate stays valid. After that it
+is a new order with the same settings, because DigiCert allows that only in the last 90
+days. If a reissue would have other names than the order, it is refused here, because
+DigiCert would revoke the certificate in use within 72 hours.
+
+Validate your domains and organization in CertCentral first. DV products are left out,
+because each order of those needs a new proof. DigiCert also has an ACME service, which
+you can try as another CA with ACME; that has not been tested yet.
 
 ### Proving that a domain is yours
 
