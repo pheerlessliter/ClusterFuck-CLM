@@ -73,6 +73,9 @@ type Deployment struct {
 	// certificates that were not downloaded because they are already known.
 	Known   []string
 	Renewal Renewal
+	// Unused means that the platform holds the certificates but serves them
+	// nowhere, so nothing breaks when they end.
+	Unused bool
 }
 
 type Renewal struct {
@@ -91,9 +94,21 @@ const (
 	RenewalFailed      RenewalState = "failed"
 )
 
+// Incomplete is the error for a listing that is right as far as it goes, but
+// has gaps that a person should know about.
+type Incomplete struct {
+	Reason string
+	// Unread tells whether something is missing from the listing only
+	// because it could not be read.
+	Unread func(externalID string) bool
+}
+
+func (e *Incomplete) Error() string { return e.Reason }
+
 type DeploymentLister interface {
 	// Deployments calls save for every deployment, including those that serve
-	// nothing yet. It returns how many certificates could not be read.
+	// nothing yet. It returns how many certificates could not be read, and may
+	// return an Incomplete.
 	Deployments(ctx context.Context, known func(sha256 string) (bool, error), save func(Deployment) error) (skipped int, err error)
 }
 

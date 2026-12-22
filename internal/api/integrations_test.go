@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -27,6 +28,7 @@ type fakeCA struct {
 	revoked  map[string]bool
 	domains  []integrations.Domain
 	deployed []integrations.Deployment
+	gaps     *integrations.Incomplete
 }
 
 func (f *fakeCA) set(change func()) {
@@ -88,6 +90,9 @@ func (f fakeClient) Deployments(_ context.Context, _ func(string) (bool, error),
 			return 0, err
 		}
 	}
+	if f.gaps != nil {
+		return 0, f.gaps
+	}
 	return 0, nil
 }
 
@@ -119,9 +124,9 @@ func TestDeployments(t *testing.T) {
 
 	var made api.Integration
 	admin.want(201, "POST", "/integrations", obj{"kind": "fake", "name": "CDN", "settings": obj{"key": "right"}}, &made)
-	sync := func() {
+	var connected []api.Integration
+	run := func() (job api.Job) {
 		t.Helper()
-		var job api.Job
 		admin.want(202, "POST", "/integrations/"+made.Id.String()+"/sync", nil, &job)
 		for deadline := time.Now().Add(10 * time.Second); job.FinishedAt == nil; time.Sleep(10 * time.Millisecond) {
 			if time.Now().After(deadline) {
@@ -129,7 +134,11 @@ func TestDeployments(t *testing.T) {
 			}
 			admin.want(200, "GET", "/jobs/"+job.Id.String(), nil, &job)
 		}
-		if job.Error != nil {
+		return job
+	}
+	sync := func() {
+		t.Helper()
+		if job := run(); job.Error != nil {
 			t.Fatal(*job.Error)
 		}
 	}
@@ -179,7 +188,35 @@ func TestDeployments(t *testing.T) {
 		t.Fatalf("got %+v", page)
 	}
 
-	f.fake.set(func() { f.fake.deployed = nil })
+	// Stored but served nowhere: no location, and no problem.
+	deploy("failed", integrations.Deployment{Certificates: []*x509.Certificate{renewed.Leaf}, Unused: true})
+	sync()
+	admin.want(200, "GET", "/deployments?q=www", nil, &page)
+	if d := page.Items[0]; d.Problem || d.InUse {
+		t.Fatalf("got %+v", d)
+	}
+	admin.want(200, "GET", "/certificates/"+page.Items[0].Certificates[0].Id.String(), nil, &detail)
+	if detail.Certificate.LocationCount != 0 || !slices.ContainsFunc(detail.Sightings, func(s api.Sighting) bool { return s.Current && !s.InUse }) {
+		t.Fatalf("got %+v", detail)
+	}
+
+	// Part of the platform cannot be read. Only what is really gone goes.
+	f.fake.set(func() {
+		f.fake.deployed = nil
+		f.fake.gaps = &integrations.Incomplete{Reason: "1 of 2 accounts could not be read.", Unread: func(id string) bool { return id == "1" }}
+	})
+	admin.want(200, "GET", "/integrations", nil, &connected)
+	before := connected[0].LastSuccessAt
+	if job := run(); job.Status != api.JobStatusSucceeded || job.Error == nil {
+		t.Fatalf("got %+v", job)
+	}
+	admin.want(200, "GET", "/deployments", nil, &page)
+	admin.want(200, "GET", "/integrations", nil, &connected)
+	if page.Total != 1 || page.Items[0].Name != "www.example" || *connected[0].Problem != f.fake.gaps.Reason || !connected[0].LastSuccessAt.Equal(*before) {
+		t.Fatalf("got %+v and %+v", page, connected)
+	}
+
+	f.fake.set(func() { f.fake.gaps = nil })
 	sync()
 	admin.want(200, "GET", "/deployments", nil, &page)
 	if page.Total != 0 {

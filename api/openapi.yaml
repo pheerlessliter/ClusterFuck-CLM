@@ -825,7 +825,7 @@ components:
         deploymentProblems: { type: integer }
     Sighting:
       type: object
-      required: [source, locationId, location, deploymentId, integration, firstSeen, lastSeen, current]
+      required: [source, locationId, location, deploymentId, integration, firstSeen, lastSeen, current, inUse]
       properties:
         source: { type: string, enum: [scan, import, integration] }
         integration: { type: string, nullable: true, description: Name of the integration that reported it }
@@ -835,6 +835,7 @@ components:
         firstSeen: { type: string, format: date-time }
         lastSeen: { type: string, format: date-time }
         current: { type: boolean, description: False once a later check no longer finds it there }
+        inUse: { type: boolean, description: False if a platform only stores it and serves it nowhere }
     CertificateDetail:
       type: object
       required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, canSetOwner]
@@ -909,12 +910,13 @@ components:
         startsAt: { type: string, format: date-time, nullable: true, description: When the next renewal starts }
     Deployment:
       type: object
-      required: [id, name, names, place, integration, problem, renewal, certificates, endsAt]
+      required: [id, name, names, place, inUse, integration, problem, renewal, certificates, endsAt]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         names: { type: array, items: { type: string }, description: Everything it covers }
         place: { type: string, description: Where on the platform }
+        inUse: { type: boolean, description: "False if the platform only stores the certificate. It is then never a problem, and does not count as a location" }
         endsAt: { type: string, format: date-time, nullable: true, description: "When the certificate ends, from platforms that do not share the certificate itself" }
         integration: { type: string }
         problem: { type: boolean }

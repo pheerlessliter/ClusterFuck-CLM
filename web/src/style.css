@@ -121,6 +121,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .pager span { color: var(--muted); margin-right: 6px; }
 .empty { background: var(--panel); border-radius: 9px; padding: 24px; }
 .error { color: var(--bad); }
+.error::first-letter { text-transform: uppercase; }
 .secret { background: var(--panel); border-radius: 9px; padding: 16px; display: grid; gap: 10px; justify-items: start; }
 
 dialog { width: min(560px, calc(100vw - 32px)); border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--ink); padding: 24px; }

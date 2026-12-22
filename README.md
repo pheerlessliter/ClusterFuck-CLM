@@ -37,6 +37,7 @@ first start.
 | System | What it brings in |
 | --- | --- |
 | HydrantID | Issued certificates, revocations, and when each domain validation ends |
+| AWS Certificate Manager | Certificates in one account or a whole organization, what uses them, and renewals that are stuck or need you |
 | Akamai | Certificates on the production network, and renewals that are stuck or need you |
 | Cloudflare | What each edge certificate covers, when it ends, and renewals that are stuck or need you |
 | Netlify | The same for sites with a custom domain |
@@ -52,6 +53,33 @@ database.** Without it, every integration's credentials must be entered again.
 
 For HydrantID, create an API key for a user who can only read. The key sees the
 certificates that user sees.
+
+AWS can be read in three ways:
+
+- **One account, or a list of accounts.** With no account IDs, this reads the
+  account that the credentials belong to. Other accounts need a role that these
+  credentials can assume.
+- **Every account in the organization, through a role.** The same role has to
+  exist in every account; a CloudFormation StackSet can create it. The credentials
+  must belong to the management account or a delegated administrator, and also
+  need `organizations:ListAccounts`. Their own account needs no role.
+- **The organization's ACM inventory.** This needs no role in the accounts, but
+  does need an ACM plan (Essentials or Pro), with the inventory turned on. The
+  credentials must belong to the management account or the inventory's delegated
+  administrator. ACM does not share the certificates themselves this way, so they
+  show under Locations and not in the inventory.
+
+The role, or the user for a single account, needs only `acm:ListCertificates`,
+`acm:DescribeCertificate` and `acm:GetCertificate`. The credentials also need
+`sts:AssumeRole` on the roles. For the ACM inventory they need
+`acm:GetInventoryConfiguration`, `acm:SearchInventory`,
+`acm:ListInventoryRelatedResources` and `acm:ListInventoryUsages` instead. None
+of these can change anything or read a private key.
+
+Leave the access key blank to use the IAM role that the server runs with. If some
+accounts cannot be read, the integration says which and why, and keeps what it
+last saw there. Certificates that AWS stores but nothing uses are shown, but
+never count as a problem.
 
 For Akamai, create an API client with read-only access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so

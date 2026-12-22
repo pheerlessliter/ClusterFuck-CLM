@@ -1,0 +1,403 @@
+// Package aws reads AWS Certificate Manager (ACM), for one account, for a list
+// of accounts, or for a whole organization. It only reads.
+// API reference: https://docs.aws.amazon.com/acm/latest/APIReference/
+package aws
+
+import (
+	"context"
+	"crypto/x509"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	sdk "github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/arn"
+	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
+	"github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/aws/aws-sdk-go-v2/service/acm"
+	"github.com/aws/aws-sdk-go-v2/service/acm/types"
+	"github.com/aws/aws-sdk-go-v2/service/organizations"
+	orgtypes "github.com/aws/aws-sdk-go-v2/service/organizations/types"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/aws/smithy-go"
+	"golang.org/x/sync/errgroup"
+
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+)
+
+const (
+	listed       = "One account, or the accounts listed below"
+	organization = "Every account in the organization, through a role"
+	inventory    = "The organization's ACM inventory"
+)
+
+var Kind = integrations.Kind{
+	ID:          "aws",
+	Name:        "AWS Certificate Manager",
+	Description: "Reads the certificates in ACM, what uses them, and renewals that are stuck. Covers one account or a whole organization. It changes nothing in AWS.",
+	Fields: []integrations.Field{
+		{Name: "scope", Label: "What to read", Options: []string{listed, organization, inventory}, Help: "The ACM inventory needs a paid ACM plan (Essentials or Pro) and no role in each account, but does not share the certificates themselves."},
+		{Name: "regions", Label: "Regions", Help: "Separated by commas, such as us-east-1, eu-west-1. CloudFront uses us-east-1. For the ACM inventory, enter only its home Region."},
+		{Name: "accounts", Label: "Account IDs", Optional: true, Help: "Separated by commas. Leave blank for the account that the credentials belong to, or for the whole organization."},
+		{Name: "role", Label: "Role name", Optional: true, Help: "The role to use in every other account, such as clm-read. It must exist in each one and trust the credentials below."},
+		{Name: "external_id", Label: "External ID", Optional: true, Help: "Only if the role asks for one."},
+		{Name: "access_key_id", Label: "Access key ID", Optional: true, Help: "Leave both key fields blank to use the IAM role that this server runs with, which is safer."},
+		{Name: "secret_access_key", Label: "Secret access key", Optional: true, Secret: true},
+	},
+	Connect: func(s map[string]string) (any, error) { return New(s) },
+}
+
+const (
+	// late is how close to its end a certificate that AWS renews must be
+	// before its renewal counts as overdue. AWS starts
+	// long before that.
+	late     = 14 * 24 * time.Hour
+	parallel = 8
+)
+
+type Client struct {
+	scope             string
+	regions, accounts []string
+	role, externalID  string
+	keyID, secretKey  string
+	now               func() time.Time
+}
+
+var _ integrations.DeploymentLister = (*Client)(nil)
+
+var (
+	regionPattern  = regexp.MustCompile(`^[a-z]{2}(-[a-z]+)+-\d+$`)
+	accountPattern = regexp.MustCompile(`^\d{12}$`)
+	rolePattern    = regexp.MustCompile(`^[\w+=,.@/-]+$`)
+)
+
+func New(s map[string]string) (*Client, error) {
+	c := &Client{
+		scope: s["scope"], regions: split(s["regions"]), accounts: split(s["accounts"]),
+		role: strings.Trim(s["role"], "/"), externalID: s["external_id"],
+		keyID: s["access_key_id"], secretKey: s["secret_access_key"], now: time.Now,
+	}
+	for _, r := range c.regions {
+		if !regionPattern.MatchString(r) {
+			return nil, fmt.Errorf("%q is not a Region code, such as us-east-1", r)
+		}
+	}
+	for _, a := range c.accounts {
+		if !accountPattern.MatchString(a) {
+			return nil, fmt.Errorf("%q is not an account ID, which has 12 digits", a)
+		}
+	}
+	switch {
+	case len(c.regions) == 0:
+		return nil, errors.New("enter at least one Region")
+	case (c.keyID == "") != (c.secretKey == ""):
+		return nil, errors.New("enter both the access key ID and the secret access key, or neither")
+	case c.role != "" && !rolePattern.MatchString(c.role):
+		return nil, errors.New("enter the name of the role, not its ARN")
+	case c.scope != listed && len(c.accounts) > 0:
+		return nil, errors.New("leave the account IDs blank to read the whole organization")
+	case c.scope == organization && c.role == "":
+		return nil, errors.New("enter the name of the role to use in each account")
+	case c.scope == inventory && len(c.regions) != 1:
+		return nil, errors.New("enter only the home Region of the ACM inventory")
+	}
+	return c, nil
+}
+
+func split(s string) []string {
+	out := strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' || r == '\t' })
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func (c *Client) Deployments(ctx context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
+	options := []func(*config.LoadOptions) error{
+		config.WithRegion(c.regions[0]),
+		config.WithRetryMaxAttempts(8), // ACM allows only a few requests a second
+		config.WithHTTPClient(awshttp.NewBuildableClient().WithTimeout(30 * time.Second)),
+	}
+	if c.keyID != "" {
+		options = append(options, config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(c.keyID, c.secretKey, "")))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, options...)
+	if err != nil {
+		return 0, err
+	}
+	if _, err := cfg.Credentials.Retrieve(ctx); err != nil {
+		return 0, errors.New("no AWS credentials: enter an access key, or run this server with an IAM role")
+	}
+
+	// Accounts are read side by side, but saved one at a time.
+	var saving sync.Mutex
+	saveOne := func(d integrations.Deployment) error {
+		saving.Lock()
+		defer saving.Unlock()
+		if err := save(d); err != nil {
+			return saveError{err}
+		}
+		return nil
+	}
+	if c.scope == inventory {
+		return 0, plain(c.readInventory(ctx, acm.NewFromConfig(cfg), saveOne))
+	}
+	return c.readAccounts(ctx, cfg, saveOne)
+}
+
+// saveError is a failure on our side, which has to stop the whole sync.
+type saveError struct{ error }
+
+func (e saveError) Unwrap() error { return e.error }
+
+type account struct{ id, name string }
+
+func (a account) String() string {
+	if a.name == "" {
+		return a.id
+	}
+	return a.name + " (" + a.id + ")"
+}
+
+func (c *Client) readAccounts(ctx context.Context, cfg sdk.Config, save func(integrations.Deployment) error) (int, error) {
+	stsClient := sts.NewFromConfig(cfg)
+	self, err := stsClient.GetCallerIdentity(ctx, nil)
+	if err != nil {
+		return 0, plain(err)
+	}
+	own, err := arn.Parse(sdk.ToString(self.Arn))
+	if err != nil {
+		return 0, err
+	}
+	var accounts []account
+	for _, id := range c.accounts {
+		accounts = append(accounts, account{id: id})
+	}
+	if c.scope == organization {
+		if accounts, err = organizationAccounts(ctx, cfg); err != nil {
+			return 0, fmt.Errorf("the organization's accounts: %w", plain(err))
+		}
+	} else if len(accounts) == 0 {
+		accounts = []account{{id: own.AccountID}}
+	}
+
+	var mu sync.Mutex
+	skipped := 0
+	unread := map[string]error{} // by account and Region
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(parallel)
+	for _, a := range accounts {
+		group.Go(func() error {
+			cfg := cfg.Copy()
+			var denied error
+			if a.id != own.AccountID {
+				if c.role == "" {
+					denied = errors.New("enter a role name to read other accounts")
+				}
+				role := fmt.Sprintf("arn:%s:iam::%s:role/%s", own.Partition, a.id, c.role)
+				cfg.Credentials = sdk.NewCredentialsCache(stscreds.NewAssumeRoleProvider(stsClient, role, func(o *stscreds.AssumeRoleOptions) {
+					o.RoleSessionName = "clusterfuck-clm"
+					if c.externalID != "" {
+						o.ExternalID = &c.externalID
+					}
+				}))
+				if denied == nil {
+					_, denied = cfg.Credentials.Retrieve(ctx)
+				}
+			}
+			for _, region := range c.regions {
+				n, err := 0, denied
+				if err == nil {
+					n, err = c.readRegion(ctx, acm.NewFromConfig(cfg, func(o *acm.Options) { o.Region = region }), a, region, save)
+				}
+				if ours := (saveError{}); errors.As(err, &ours) {
+					return ours
+				}
+				if ctx.Err() != nil {
+					return ctx.Err()
+				}
+				mu.Lock()
+				skipped += n
+				if err != nil {
+					unread[a.id+" "+region] = plain(err)
+				}
+				mu.Unlock()
+			}
+			return nil
+		})
+	}
+	if err := group.Wait(); err != nil {
+		return skipped, err
+	}
+	if len(unread) == 0 {
+		return skipped, nil
+	}
+	reason := summary(accounts, c.regions, unread)
+	if len(unread) == len(accounts)*len(c.regions) {
+		return skipped, errors.New(reason)
+	}
+	return skipped, &integrations.Incomplete{Reason: reason, Unread: func(externalID string) bool {
+		a, err := arn.Parse(externalID)
+		_, failed := unread[a.AccountID+" "+a.Region]
+		return err == nil && failed
+	}}
+}
+
+func organizationAccounts(ctx context.Context, cfg sdk.Config) ([]account, error) {
+	var out []account
+	for pages := organizations.NewListAccountsPaginator(organizations.NewFromConfig(cfg), nil); pages.HasMorePages(); {
+		page, err := pages.NextPage(ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range page.Accounts {
+			// Closed accounts refuse every request.
+			if a.State == orgtypes.AccountStateActive || a.State == "" && a.Status == orgtypes.AccountStatusActive {
+				out = append(out, account{sdk.ToString(a.Id), sdk.ToString(a.Name)})
+			}
+		}
+	}
+	return out, nil
+}
+
+// summary says which accounts could not be read and why, with a few examples.
+func summary(accounts []account, regions []string, unread map[string]error) string {
+	failed := 0
+	var examples []string
+	for _, a := range accounts {
+		var where []string
+		var why error
+		for _, r := range regions {
+			if err := unread[a.id+" "+r]; err != nil {
+				where, why = append(where, r), err
+			}
+		}
+		if why == nil {
+			continue
+		}
+		if failed++; failed <= 3 {
+			name := a.String()
+			if len(where) < len(regions) {
+				name += " in " + strings.Join(where, ", ")
+			}
+			examples = append(examples, name+": "+strings.TrimSuffix(why.Error(), "."))
+		}
+	}
+	if len(accounts) == 1 {
+		return examples[0]
+	}
+	out := fmt.Sprintf("%d of %d accounts could not be read. %s.", failed, len(accounts), strings.Join(examples, ". "))
+	if failed > len(examples) {
+		out += fmt.Sprintf(" And %d more.", failed-len(examples))
+	}
+	return out
+}
+
+// plain shortens an AWS error to what AWS itself said.
+func plain(err error) error {
+	var said smithy.APIError
+	if errors.As(err, &said) {
+		return fmt.Errorf("AWS answered %s: %s", said.ErrorCode(), said.ErrorMessage())
+	}
+	return err
+}
+
+func isNotFound(err error) bool {
+	var missing *types.ResourceNotFoundException
+	return errors.As(err, &missing)
+}
+
+func (c *Client) readRegion(ctx context.Context, client *acm.Client, a account, region string, save func(integrations.Deployment) error) (skipped int, err error) {
+	// Without these filters, ACM leaves out some kinds of certificate and
+	// does not say so.
+	all := types.Filters{KeyTypes: types.KeyAlgorithm("").Values()}
+	origins := types.CertificateKeyPairOrigin("").Values()
+	seen := map[string]bool{}
+	for i, in := range []*acm.ListCertificatesInput{
+		{Includes: &all, CertificateKeyPairOrigins: origins},
+		{Includes: &all, CertificateKeyPairOrigins: origins, RootHierarchyTypes: types.RootHierarchyType("").Values()},
+	} {
+		for pages := acm.NewListCertificatesPaginator(client, in); pages.HasMorePages(); {
+			page, err := pages.NextPage(ctx)
+			var unsupported *types.ValidationException
+			if i > 0 && errors.As(err, &unsupported) {
+				break // a Region without that kind of certificate
+			}
+			if err != nil {
+				return skipped, err
+			}
+			for _, s := range page.CertificateSummaryList {
+				id := sdk.ToString(s.CertificateArn)
+				if seen[id] || abandoned(s, c.now()) {
+					continue
+				}
+				seen[id] = true
+				d, ok, err := c.read(ctx, client, id, sdk.ToBool(s.Exported), a, region)
+				if isNotFound(err) { // deleted a moment ago
+					continue
+				}
+				if err != nil {
+					return skipped, err
+				}
+				if !ok {
+					skipped++
+				}
+				if err := save(d); err != nil {
+					return skipped, err
+				}
+			}
+		}
+	}
+	return skipped, nil
+}
+
+// abandoned is true for leftovers that nothing uses: certificates that have
+// ended, and requests that never became one.
+func abandoned(s types.CertificateSummary, now time.Time) bool {
+	if sdk.ToBool(s.InUse) {
+		return false
+	}
+	return s.NotAfter != nil && !s.NotAfter.After(now) ||
+		s.Status == types.CertificateStatusFailed || s.Status == types.CertificateStatusValidationTimedOut
+}
+
+// read returns ok false if the certificate itself could not be understood.
+func (c *Client) read(ctx context.Context, client *acm.Client, id string, exported bool, a account, region string) (d integrations.Deployment, ok bool, err error) {
+	out, err := client.DescribeCertificate(ctx, &acm.DescribeCertificateInput{CertificateArn: &id})
+	if err != nil {
+		return d, false, err
+	}
+	cert := out.Certificate
+	h := held{
+		arn: id, name: sdk.ToString(cert.DomainName), names: cert.SubjectAlternativeNames, endsAt: cert.NotAfter,
+		status: string(cert.Status), kind: string(cert.Type), eligible: cert.RenewalEligibility == types.RenewalEligibilityEligible,
+		inUse: len(cert.InUseBy) > 0, exported: exported, users: cert.InUseBy,
+		failure: string(cert.FailureReason), pending: cert.DomainValidationOptions,
+	}
+	if r := cert.RenewalSummary; r != nil {
+		h.renewal, h.failure, h.pending = string(r.RenewalStatus), string(r.RenewalStatusReason), r.DomainValidationOptions
+	}
+	d = h.deployment(a, region, c.now())
+	if cert.IssuedAt == nil && cert.ImportedAt == nil && cert.NotAfter == nil { // still a request
+		return d, true, nil
+	}
+	body, err := client.GetCertificate(ctx, &acm.GetCertificateInput{CertificateArn: &id})
+	if err != nil {
+		return d, false, err
+	}
+	block, _ := pem.Decode([]byte(sdk.ToString(body.Certificate)))
+	if block == nil {
+		return d, false, nil
+	}
+	parsed, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return d, false, nil
+	}
+	d.Certificates, d.EndsAt = []*x509.Certificate{parsed}, nil
+	return d, true, nil
+}

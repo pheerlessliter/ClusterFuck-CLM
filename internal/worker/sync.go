@@ -22,7 +22,7 @@ import (
 const retrySync = 10 * time.Minute
 
 func (w *Worker) syncIntegration(ctx context.Context, j job) error {
-	skipped, syncErr := w.sync(ctx, *j.IntegrationID)
+	skipped, gaps, syncErr := w.sync(ctx, *j.IntegrationID)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
@@ -33,6 +33,10 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 	case syncErr != nil:
 		slog.Warn("sync failed", "integration", *j.IntegrationID, "error", syncErr)
 		status, problem, next = "failed", syncErr.Error(), min(w.Sync, retrySync)
+	case gaps != nil:
+		// The rest is up to date, and trying again sooner would not help.
+		slog.Warn("sync has gaps", "integration", *j.IntegrationID, "error", gaps)
+		problem = gaps.Error()
 	case skipped > 0:
 		problem = fmt.Sprintf("%d certificates could not be read and were left out", skipped)
 	}
@@ -50,15 +54,15 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 				-- Due already means it was edited during this sync, so it runs again.
 				next_sync_at = CASE WHEN next_sync_at BETWEEN (SELECT created_at FROM jobs WHERE id = $5) AND now()
 					THEN next_sync_at ELSE now() + $4::interval END
-			WHERE id = $1`, *j.IntegrationID, problem, syncErr == nil, next, j.ID)
+			WHERE id = $1`, *j.IntegrationID, problem, syncErr == nil && gaps == nil, next, j.ID)
 		return err
 	})
 }
 
-func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, err error) {
+func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps *integrations.Incomplete, err error) {
 	connection, err := w.connect(ctx, id)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	// One part failing should not hide what the others can still report.
 	var errs []error
@@ -76,12 +80,14 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, err error
 	if lister, ok := connection.(integrations.DeploymentLister); ok {
 		n, err := w.syncDeployments(ctx, id, lister)
 		skipped += n
-		failed("deployments", err)
+		if !errors.As(err, &gaps) {
+			failed("deployments", err)
+		}
 	}
 	if lister, ok := connection.(integrations.DomainLister); ok {
 		failed("domains", w.syncDomains(ctx, id, lister))
 	}
-	return skipped, errors.Join(errs...)
+	return skipped, gaps, errors.Join(errs...)
 }
 
 func (w *Worker) connect(ctx context.Context, id uuid.UUID) (any, error) {
@@ -161,11 +167,25 @@ func (w *Worker) syncDeployments(ctx context.Context, id uuid.UUID, lister integ
 		seen = append(seen, d.ExternalID)
 		return pgx.BeginFunc(ctx, w.Store, func(tx pgx.Tx) error { return saveDeployment(ctx, tx, id, d) })
 	})
-	if err != nil {
+	var gaps *integrations.Incomplete
+	if err != nil && !errors.As(err, &gaps) {
 		return skipped, err
 	}
 	// Only a complete listing shows what is gone.
-	_, err = w.Store.Exec(ctx, `DELETE FROM deployments WHERE integration_id = $1 AND NOT external_id = ANY($2)`, id, seen)
+	rows, queryErr := w.Store.Query(ctx, `SELECT external_id FROM deployments WHERE integration_id = $1 AND NOT external_id = ANY($2)`, id, seen)
+	if queryErr != nil {
+		return skipped, queryErr
+	}
+	gone, queryErr := pgx.CollectRows(rows, pgx.RowTo[string])
+	if queryErr != nil {
+		return skipped, queryErr
+	}
+	if gaps != nil {
+		gone = slices.DeleteFunc(gone, gaps.Unread)
+	}
+	if _, err := w.Store.Exec(ctx, `DELETE FROM deployments WHERE integration_id = $1 AND external_id = ANY($2)`, id, gone); err != nil {
+		return skipped, err
+	}
 	return skipped, err
 }
 
@@ -173,15 +193,15 @@ func saveDeployment(ctx context.Context, tx pgx.Tx, integrationID uuid.UUID, d i
 	var id uuid.UUID
 	r := d.Renewal
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at, names, ends_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+		INSERT INTO deployments AS old (integration_id, external_id, name, place, auto_renews, renewal_state, renewal_detail, renewal_starts_at, names, ends_at, in_use)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 		ON CONFLICT (integration_id, external_id) DO UPDATE SET name = EXCLUDED.name, place = EXCLUDED.place,
 			auto_renews = EXCLUDED.auto_renews, renewal_state = EXCLUDED.renewal_state, renewal_detail = EXCLUDED.renewal_detail,
-			renewal_starts_at = EXCLUDED.renewal_starts_at, names = EXCLUDED.names, ends_at = EXCLUDED.ends_at, last_seen = now(),
+			renewal_starts_at = EXCLUDED.renewal_starts_at, names = EXCLUDED.names, ends_at = EXCLUDED.ends_at, in_use = EXCLUDED.in_use, last_seen = now(),
 			renewal_since = CASE WHEN (old.renewal_state, old.renewal_detail) = (EXCLUDED.renewal_state, EXCLUDED.renewal_detail)
 				THEN old.renewal_since ELSE now() END
 		RETURNING id`,
-		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt, append([]string{}, d.Names...), d.EndsAt).Scan(&id); err != nil {
+		integrationID, d.ExternalID, d.Name, d.Place, r.Automatic, r.State, r.Detail, r.StartsAt, append([]string{}, d.Names...), d.EndsAt, !d.Unused).Scan(&id); err != nil {
 		return err
 	}
 	serving := slices.Clone(d.Known)

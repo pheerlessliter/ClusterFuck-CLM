@@ -360,10 +360,13 @@ type Deployment struct {
 	Certificates []LocationCertificate `json:"certificates"`
 
 	// EndsAt When the certificate ends, from platforms that do not share the certificate itself
-	EndsAt      *time.Time         `json:"endsAt"`
-	Id          openapi_types.UUID `json:"id"`
-	Integration string             `json:"integration"`
-	Name        string             `json:"name"`
+	EndsAt *time.Time         `json:"endsAt"`
+	Id     openapi_types.UUID `json:"id"`
+
+	// InUse False if the platform only stores the certificate. It is then never a problem, and does not count as a location
+	InUse       bool   `json:"inUse"`
+	Integration string `json:"integration"`
+	Name        string `json:"name"`
 
 	// Names Everything it covers
 	Names []string `json:"names"`
@@ -550,6 +553,9 @@ type Sighting struct {
 	Current      bool                `json:"current"`
 	DeploymentId *openapi_types.UUID `json:"deploymentId"`
 	FirstSeen    time.Time           `json:"firstSeen"`
+
+	// InUse False if a platform only stores it and serves it nowhere
+	InUse bool `json:"inUse"`
 
 	// Integration Name of the integration that reported it
 	Integration *string   `json:"integration"`
