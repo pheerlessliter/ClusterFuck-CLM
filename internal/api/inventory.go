@@ -106,9 +106,11 @@ func (s *Server) GetCertificateSummary(ctx context.Context, _ GetCertificateSumm
 	err := s.Store.QueryRow(ctx, `
 		SELECT count(*), count(*) FILTER (WHERE status = 'expired'), count(*) FILTER (WHERE status = 'expiring'), count(*) FILTER (WHERE status = 'revoked'),
 		       count(*) FILTER (WHERE owner_team_id IS NULL), count(*) FILTER (WHERE location_count = 0),
-		       (SELECT count(*) FROM locations), (SELECT count(*) FROM locations WHERE problem IS NOT NULL)
+		       (SELECT count(*) FROM locations), (SELECT count(*) FROM locations WHERE problem IS NOT NULL),
+		       (SELECT count(*) FROM deployment_inventory), (SELECT count(*) FROM deployment_inventory WHERE problem)
 		FROM certificate_inventory`).
-		Scan(&out.Total, &out.Expired, &out.Expiring, &out.Revoked, &out.Unowned, &out.LocationUnknown, &out.Locations, &out.LocationProblems)
+		Scan(&out.Total, &out.Expired, &out.Expiring, &out.Revoked, &out.Unowned, &out.LocationUnknown, &out.Locations, &out.LocationProblems,
+			&out.Deployments, &out.DeploymentProblems)
 	return GetCertificateSummary200JSONResponse(out), err
 }
 
@@ -125,8 +127,9 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	out.CanSetOwner = identityFrom(ctx).canSetOwner(ownerID)
 
 	rows, err := s.Store.Query(ctx, `
-		SELECT s.source, s.location_id, l.host, l.port, i.name, s.first_seen, s.last_seen, s.current
+		SELECT s.source, s.location_id, l.host, l.port, s.deployment_id, d.name, i.name, s.first_seen, s.last_seen, s.current
 		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN integrations i ON i.id = s.integration_id
+			LEFT JOIN deployments d ON d.id = s.deployment_id
 		WHERE s.certificate_id = $1 ORDER BY s.current DESC, s.last_seen DESC`, r.Id)
 	if err != nil {
 		return nil, err
@@ -134,7 +137,7 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	sightings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (x Sighting, err error) {
 		var host *string
 		var port *int
-		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current)
+		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.DeploymentId, &x.Location, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current)
 		if host != nil {
 			where := net.JoinHostPort(*host, strconv.Itoa(*port))
 			x.Location = &where
@@ -254,6 +257,32 @@ func (s *Server) ListLocations(ctx context.Context, r ListLocationsRequestObject
 	})
 	out.Items = list(items)
 	return ListLocations200JSONResponse(out), err
+}
+
+func (s *Server) ListDeployments(ctx context.Context, r ListDeploymentsRequestObject) (ListDeploymentsResponseObject, error) {
+	q := "%"
+	if r.Params.Q != nil {
+		q = strings.ToLower(contains(*r.Params.Q))
+	}
+	const from = ` FROM deployment_inventory WHERE (name LIKE $1 OR lower(integration_name) LIKE $1) AND ($2::boolean IS NULL OR problem = $2)`
+	var out DeploymentPage
+	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, q, r.Params.Problem).Scan(&out.Total); err != nil {
+		return nil, err
+	}
+	limit, offset := page(r.Params.Limit, r.Params.Offset)
+	rows, err := s.Store.Query(ctx, `
+		SELECT id, name, place, integration_name, problem, certificates,
+		       auto_renews, renewal_state, renewal_detail, renewal_since, renewal_starts_at`+from+`
+		ORDER BY problem DESC, name, id LIMIT $3 OFFSET $4`, q, r.Params.Problem, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (d Deployment, err error) {
+		return d, row.Scan(&d.Id, &d.Name, &d.Place, &d.Integration, &d.Problem, &d.Certificates,
+			&d.Renewal.Automatic, &d.Renewal.State, &d.Renewal.Detail, &d.Renewal.Since, &d.Renewal.StartsAt)
+	})
+	out.Items = list(items)
+	return ListDeployments200JSONResponse(out), err
 }
 
 func (i *identity) canDeleteLocation(createdBy *uuid.UUID) bool {

@@ -271,6 +271,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/deployments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List where platforms say they serve certificates, problems first
+         * @description Platforms such as Akamai report these, along with how their own
+         *     renewals are going.
+         */
+        get: operations["listDeployments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/domains": {
         parameters: {
             query?: never;
@@ -602,6 +623,8 @@ export interface components {
             locationUnknown: number;
             locations: number;
             locationProblems: number;
+            deployments: number;
+            deploymentProblems: number;
         };
         Sighting: {
             /** @enum {string} */
@@ -610,7 +633,12 @@ export interface components {
             integration: string | null;
             /** Format: uuid */
             locationId: string | null;
-            /** @example www.example.com:443 */
+            /** Format: uuid */
+            deploymentId: string | null;
+            /**
+             * @description The hostname that was checked, or the name of the deployment
+             * @example www.example.com:443
+             */
             location: string | null;
             /** Format: date-time */
             firstSeen: string;
@@ -676,6 +704,39 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             finishedAt: string | null;
+        };
+        Renewal: {
+            /** @description False if a person has to supply each new certificate */
+            automatic: boolean;
+            /** @enum {string} */
+            state: "idle" | "running" | "needs_action" | "failed";
+            /** @description The platform's own words. Can be empty */
+            detail: string;
+            /**
+             * Format: date-time
+             * @description When the state or detail last changed
+             */
+            since: string;
+            /**
+             * Format: date-time
+             * @description When the next renewal starts
+             */
+            startsAt: string | null;
+        };
+        Deployment: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Where on the platform */
+            place: string;
+            integration: string;
+            problem: boolean;
+            renewal: components["schemas"]["Renewal"];
+            certificates: components["schemas"]["LocationCertificate"][];
+        };
+        DeploymentPage: {
+            items: components["schemas"]["Deployment"][];
+            total: number;
         };
         Domain: {
             /** Format: uuid */
@@ -1184,6 +1245,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDeployments: {
+        parameters: {
+            query?: {
+                /** @description Matches the name or the integration */
+                q?: string;
+                /** @description Only deployments that are stuck, or serve an expired or revoked certificate */
+                problem?: boolean;
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeploymentPage"];
                 };
             };
             default: components["responses"]["Error"];

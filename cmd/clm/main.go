@@ -20,6 +20,7 @@ import (
 
 	"github.com/pheerlessliter/clusterfuck-clm/internal/api"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/akamai"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/hydrantid"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/scan"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/secrets"
@@ -87,7 +88,7 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind}
+	kinds := []integrations.Kind{hydrantid.Kind, akamai.Kind}
 
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {

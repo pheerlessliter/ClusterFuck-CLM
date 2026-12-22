@@ -70,22 +70,22 @@ func (e DomainStatus) Valid() bool {
 
 // Defines values for JobStatus.
 const (
-	Failed    JobStatus = "failed"
-	Queued    JobStatus = "queued"
-	Running   JobStatus = "running"
-	Succeeded JobStatus = "succeeded"
+	JobStatusFailed    JobStatus = "failed"
+	JobStatusQueued    JobStatus = "queued"
+	JobStatusRunning   JobStatus = "running"
+	JobStatusSucceeded JobStatus = "succeeded"
 )
 
 // Valid indicates whether the value is a known member of the JobStatus enum.
 func (e JobStatus) Valid() bool {
 	switch e {
-	case Failed:
+	case JobStatusFailed:
 		return true
-	case Queued:
+	case JobStatusQueued:
 		return true
-	case Running:
+	case JobStatusRunning:
 		return true
-	case Succeeded:
+	case JobStatusSucceeded:
 		return true
 	default:
 		return false
@@ -107,6 +107,30 @@ func (e LocationStatus) Valid() bool {
 	case LocationStatusPending:
 		return true
 	case LocationStatusProblem:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RenewalState.
+const (
+	RenewalStateFailed      RenewalState = "failed"
+	RenewalStateIdle        RenewalState = "idle"
+	RenewalStateNeedsAction RenewalState = "needs_action"
+	RenewalStateRunning     RenewalState = "running"
+)
+
+// Valid indicates whether the value is a known member of the RenewalState enum.
+func (e RenewalState) Valid() bool {
+	switch e {
+	case RenewalStateFailed:
+		return true
+	case RenewalStateIdle:
+		return true
+	case RenewalStateNeedsAction:
+		return true
+	case RenewalStateRunning:
 		return true
 	default:
 		return false
@@ -317,16 +341,37 @@ type CertificateStatus string
 
 // CertificateSummary defines model for CertificateSummary.
 type CertificateSummary struct {
-	Expired          int `json:"expired"`
-	Expiring         int `json:"expiring"`
-	LocationProblems int `json:"locationProblems"`
-	LocationUnknown  int `json:"locationUnknown"`
-	Locations        int `json:"locations"`
+	DeploymentProblems int `json:"deploymentProblems"`
+	Deployments        int `json:"deployments"`
+	Expired            int `json:"expired"`
+	Expiring           int `json:"expiring"`
+	LocationProblems   int `json:"locationProblems"`
+	LocationUnknown    int `json:"locationUnknown"`
+	Locations          int `json:"locations"`
 
 	// Revoked Leaves out revoked certificates that have been replaced
 	Revoked int `json:"revoked"`
 	Total   int `json:"total"`
 	Unowned int `json:"unowned"`
+}
+
+// Deployment defines model for Deployment.
+type Deployment struct {
+	Certificates []LocationCertificate `json:"certificates"`
+	Id           openapi_types.UUID    `json:"id"`
+	Integration  string                `json:"integration"`
+	Name         string                `json:"name"`
+
+	// Place Where on the platform
+	Place   string  `json:"place"`
+	Problem bool    `json:"problem"`
+	Renewal Renewal `json:"renewal"`
+}
+
+// DeploymentPage defines model for DeploymentPage.
+type DeploymentPage struct {
+	Items []Deployment `json:"items"`
+	Total int          `json:"total"`
 }
 
 // Domain defines model for Domain.
@@ -471,20 +516,42 @@ type NewApiToken struct {
 // NewPassword defines model for NewPassword.
 type NewPassword = string
 
+// Renewal defines model for Renewal.
+type Renewal struct {
+	// Automatic False if a person has to supply each new certificate
+	Automatic bool `json:"automatic"`
+
+	// Detail The platform's own words. Can be empty
+	Detail string `json:"detail"`
+
+	// Since When the state or detail last changed
+	Since time.Time `json:"since"`
+
+	// StartsAt When the next renewal starts
+	StartsAt *time.Time   `json:"startsAt"`
+	State    RenewalState `json:"state"`
+}
+
+// RenewalState defines model for Renewal.State.
+type RenewalState string
+
 // Role defines model for Role.
 type Role string
 
 // Sighting defines model for Sighting.
 type Sighting struct {
 	// Current False once a later check no longer finds it there
-	Current   bool      `json:"current"`
-	FirstSeen time.Time `json:"firstSeen"`
+	Current      bool                `json:"current"`
+	DeploymentId *openapi_types.UUID `json:"deploymentId"`
+	FirstSeen    time.Time           `json:"firstSeen"`
 
 	// Integration Name of the integration that reported it
 	Integration *string   `json:"integration"`
 	LastSeen    time.Time `json:"lastSeen"`
 
-	// Location Example: www.example.com:443
+	// Location The hostname that was checked, or the name of the deployment
+	//
+	// Example: www.example.com:443
 	Location   *string             `json:"location"`
 	LocationId *openapi_types.UUID `json:"locationId"`
 	Source     SightingSource      `json:"source"`
@@ -578,6 +645,17 @@ type ImportCertificatesJSONBody struct {
 // SetCertificateOwnerJSONBody defines body for SetCertificateOwner for application/json ContentType.
 type SetCertificateOwnerJSONBody struct {
 	TeamId *openapi_types.UUID `json:"teamId"`
+}
+
+// ListDeploymentsParams defines parameters for ListDeployments.
+type ListDeploymentsParams struct {
+	// Q Matches the name or the integration
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Problem Only deployments that are stuck, or serve an expired or revoked certificate
+	Problem *bool   `form:"problem,omitempty" json:"problem,omitempty"`
+	Limit   *Limit  `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset  *Offset `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListDomainsParams defines parameters for ListDomains.
@@ -711,6 +789,9 @@ type ServerInterface interface {
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(w http.ResponseWriter, r *http.Request, id Id)
+	// ListDeployments List where platforms say they serve certificates, problems first
+	// (GET /deployments)
+	ListDeployments(w http.ResponseWriter, r *http.Request, params ListDeploymentsParams)
 	// ListDomains List domain validations, soonest to end first
 	// (GET /domains)
 	ListDomains(w http.ResponseWriter, r *http.Request, params ListDomainsParams)
@@ -1044,6 +1125,78 @@ func (siw *ServerInterfaceWrapper) SetCertificateOwner(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.SetCertificateOwner(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDeployments operation middleware
+func (siw *ServerInterfaceWrapper) ListDeployments(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDeploymentsParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "problem" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "problem", r.URL.Query(), &params.Problem, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "problem"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "problem", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDeployments(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1804,6 +1957,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations", wrapper.AddLocations)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/locations/{id}", wrapper.DeleteLocation)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations/{id}/check", wrapper.CheckLocation)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/deployments", wrapper.ListDeployments)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/domains", wrapper.ListDomains)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integration-kinds", wrapper.ListIntegrationKinds)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integrations", wrapper.ListIntegrations)
@@ -2043,6 +2197,45 @@ type SetCertificateOwnerdefaultJSONResponse struct {
 }
 
 func (response SetCertificateOwnerdefaultJSONResponse) VisitSetCertificateOwnerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeploymentsRequestObject struct {
+	Params ListDeploymentsParams
+}
+
+type ListDeploymentsResponseObject interface {
+	VisitListDeploymentsResponse(w http.ResponseWriter) error
+}
+
+type ListDeployments200JSONResponse DeploymentPage
+
+func (response ListDeployments200JSONResponse) VisitListDeploymentsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeploymentsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDeploymentsdefaultJSONResponse) VisitListDeploymentsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3099,6 +3292,9 @@ type StrictServerInterface interface {
 	// SetCertificateOwner Set or clear the owning team
 	// (PUT /certificates/{id}/owner)
 	SetCertificateOwner(ctx context.Context, request SetCertificateOwnerRequestObject) (SetCertificateOwnerResponseObject, error)
+	// ListDeployments List where platforms say they serve certificates, problems first
+	// (GET /deployments)
+	ListDeployments(ctx context.Context, request ListDeploymentsRequestObject) (ListDeploymentsResponseObject, error)
 	// ListDomains List domain validations, soonest to end first
 	// (GET /domains)
 	ListDomains(ctx context.Context, request ListDomainsRequestObject) (ListDomainsResponseObject, error)
@@ -3383,6 +3579,32 @@ func (sh *strictHandler) SetCertificateOwner(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(SetCertificateOwnerResponseObject); ok {
 		if err := validResponse.VisitSetCertificateOwnerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDeployments operation middleware
+func (sh *strictHandler) ListDeployments(w http.ResponseWriter, r *http.Request, params ListDeploymentsParams) {
+	var request ListDeploymentsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDeployments(ctx, request.(ListDeploymentsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDeployments")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDeploymentsResponseObject); ok {
+		if err := validResponse.VisitListDeploymentsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

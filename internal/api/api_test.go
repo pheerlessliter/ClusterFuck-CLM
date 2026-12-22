@@ -430,7 +430,7 @@ func TestMonitoring(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 			member.want(200, "GET", "/jobs/"+job.Id.String(), nil, &job)
 		}
-		if job.Status != api.Succeeded {
+		if job.Status != api.JobStatusSucceeded {
 			t.Fatalf("got %+v", job)
 		}
 	}

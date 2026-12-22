@@ -3,7 +3,9 @@ package api_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -20,10 +22,11 @@ import (
 
 // fakeCA is an integration whose contents a test can change.
 type fakeCA struct {
-	mu      sync.Mutex
-	certs   map[string]*x509.Certificate
-	revoked map[string]bool
-	domains []integrations.Domain
+	mu       sync.Mutex
+	certs    map[string]*x509.Certificate
+	revoked  map[string]bool
+	domains  []integrations.Domain
+	deployed []integrations.Deployment
 }
 
 func (f *fakeCA) set(change func()) {
@@ -75,6 +78,101 @@ func (f fakeClient) Domains(context.Context) ([]integrations.Domain, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.domains, nil
+}
+
+func (f fakeClient) Deployments(_ context.Context, _ func(string) (bool, error), save func(integrations.Deployment) error) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, d := range f.deployed {
+		if err := save(d); err != nil {
+			return 0, err
+		}
+	}
+	return 0, nil
+}
+
+func TestDeployments(t *testing.T) {
+	f := setup(t)
+	admin := f.signIn("admin", password)
+	ca := testcert.NewCA(t)
+	names := []string{"www.example"}
+	old := ca.Issue(t, testcert.Options{Names: names, NotAfter: time.Now().Add(50 * 24 * time.Hour)})
+	renewed := ca.Issue(t, testcert.Options{Names: names})
+	sum := sha256.Sum256(renewed.Leaf.Raw)
+
+	deploy := func(state integrations.RenewalState, d integrations.Deployment) {
+		d.ExternalID, d.Name, d.Place = "1", "www.example", "Production"
+		d.Renewal = integrations.Renewal{Automatic: true, State: state, Detail: "Because."}
+		f.fake.set(func() {
+			f.fake.deployed = []integrations.Deployment{d, {ExternalID: "2", Name: "new.example", Place: "Production", Renewal: integrations.Renewal{State: "idle"}}}
+		})
+	}
+	deploy("needs_action", integrations.Deployment{Certificates: []*x509.Certificate{old.Leaf}})
+	w := &worker.Worker{Store: f.store, Kinds: f.kinds, Secrets: f.secrets, Scanner: &scan.Scanner{},
+		Interval: time.Hour, Sync: time.Hour, Parallel: 1, Poll: 10 * time.Millisecond}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); w.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+
+	var made api.Integration
+	admin.want(201, "POST", "/integrations", obj{"kind": "fake", "name": "CDN", "settings": obj{"key": "right"}}, &made)
+	sync := func() {
+		t.Helper()
+		var job api.Job
+		admin.want(202, "POST", "/integrations/"+made.Id.String()+"/sync", nil, &job)
+		for deadline := time.Now().Add(10 * time.Second); job.FinishedAt == nil; time.Sleep(10 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatal("the sync did not finish")
+			}
+			admin.want(200, "GET", "/jobs/"+job.Id.String(), nil, &job)
+		}
+		if job.Error != nil {
+			t.Fatal(*job.Error)
+		}
+	}
+	sync()
+	// A newer certificate exists, but the old one is still what is served.
+	admin.want(200, "POST", "/certificates/import", obj{"pem": testcert.PEM(renewed)}, nil)
+
+	var page api.DeploymentPage
+	admin.want(200, "GET", "/deployments", nil, &page)
+	first := page.Items[0]
+	if page.Total != 2 || !first.Problem || first.Renewal.State != "needs_action" || len(first.Certificates) != 1 || first.Certificates[0].Status != "valid" || page.Items[1].Problem {
+		t.Fatalf("got %+v", page)
+	}
+	oldID := first.Certificates[0].Id // later pages reuse the slice
+	var totals api.CertificateSummary
+	admin.want(200, "GET", "/certificates/summary", nil, &totals)
+	if totals.Deployments != 2 || totals.DeploymentProblems != 1 || totals.LocationUnknown != 1 {
+		t.Fatalf("got %+v", totals)
+	}
+
+	sync()
+	admin.want(200, "GET", "/deployments?q=cdn&problem=true", nil, &page)
+	if page.Total != 1 || !page.Items[0].Renewal.Since.Equal(first.Renewal.Since) {
+		t.Fatalf("an unchanged problem looks new: %+v", page)
+	}
+
+	// The renewal goes out. The new certificate was already known.
+	deploy("idle", integrations.Deployment{Known: []string{hex.EncodeToString(sum[:])}})
+	sync()
+	admin.want(200, "GET", "/deployments?q=www", nil, &page)
+	if c := page.Items[0].Certificates; page.Items[0].Problem || len(c) != 1 || !c[0].NotAfter.Equal(renewed.Leaf.NotAfter) {
+		t.Fatalf("got %+v", page)
+	}
+	var detail api.CertificateDetail
+	admin.want(200, "GET", "/certificates/"+oldID.String(), nil, &detail)
+	if detail.Certificate.Status != "replaced" || detail.Sightings[0].Current || *detail.Sightings[0].Location != "www.example" {
+		t.Fatalf("got %+v", detail)
+	}
+
+	f.fake.set(func() { f.fake.deployed = nil })
+	sync()
+	admin.want(200, "GET", "/deployments", nil, &page)
+	if page.Total != 0 {
+		t.Fatalf("got %+v", page)
+	}
 }
 
 func TestIntegrations(t *testing.T) {
