@@ -1317,7 +1317,7 @@ components:
       properties:
         id: { type: string, format: uuid }
         sha256: { type: string, description: Fingerprint of the DER certificate in lowercase hex. Empty if reported }
-        reported: { type: boolean, description: "True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found" }
+        reported: { type: boolean, description: "True if the certificate itself is not here, so that the fingerprint and PEM are empty. If a platform only describes it, the serial and subject are empty too, and the issuer and key type can be. If the Certificate Transparency logs only have its precertificate, the rest is known. It becomes the real certificate once that is found" }
         name: { type: string, description: "Common name, or the first DNS name" }
         dnsNames: { type: array, items: { type: string } }
         issuer: { type: string }
@@ -1615,7 +1615,7 @@ components:
       type: object
       required: [source, locationId, location, deploymentId, integration, firstSeen, lastSeen, current, inUse]
       properties:
-        source: { type: string, enum: [scan, import, integration] }
+        source: { type: string, enum: [scan, import, integration, log], description: "`log` is a public Certificate Transparency log. It shows that the certificate was issued, not that it is in use" }
         integration: { type: string, nullable: true, description: Name of the integration that reported it }
         locationId: { type: string, format: uuid, nullable: true }
         deploymentId: { type: string, format: uuid, nullable: true }
@@ -1760,13 +1760,14 @@ components:
         the default. A failed sync is tried again after 10 minutes, if that is sooner.
     IntegrationField:
       type: object
-      required: [name, label, help, secret, optional, options]
+      required: [name, label, help, secret, optional, lines, options]
       properties:
         name: { type: string }
         label: { type: string }
         help: { type: string }
         secret: { type: boolean }
         optional: { type: boolean }
+        lines: { type: boolean, description: "True if it is a list, which can have one entry on each line" }
         options: { type: array, items: { type: string }, description: "If not empty, the only values allowed" }
     IntegrationPermission:
       type: object
@@ -1804,7 +1805,7 @@ components:
         lastSuccessAt: { type: string, format: date-time, nullable: true }
         problem: { type: string, nullable: true }
         certificateCount: { type: integer }
-        domainCount: { type: integer }
+        domainCount: { type: integer, description: "Domains that it validates, or watches in the Certificate Transparency logs" }
         deploymentCount: { type: integer, description: "Places on the platform that serve certificates, even if it does not share the certificates themselves" }
     AuditEvent:
       type: object

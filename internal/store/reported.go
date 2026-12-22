@@ -23,17 +23,24 @@ type Reported struct {
 }
 
 // sameCertificate compares r, which is only described, with c, which is known
-// in full. The names and the exact second of the end are all that platforms
+// in full or from a precertificate. The names and the exact second of the end are all that platforms
 // tell. ECDSA and RSA twins can share both.
 const sameCertificate = `r.not_after = c.not_after AND r.dns_names = c.dns_names AND r.dns_names <> '{}'
 	AND (r.signature_algorithm = '' OR (r.signature_algorithm ILIKE '%ECDSA%') = (c.signature_algorithm ILIKE '%ECDSA%'))`
+
+// isKnown and isDescribed tell certificates c and r apart. Only a description
+// has neither a fingerprint nor a public key.
+const (
+	isKnown     = `(c.sha256 IS NOT NULL OR c.public_key IS NOT NULL)`
+	isDescribed = `r.sha256 IS NULL AND r.public_key IS NULL`
+)
 
 // SaveReported returns the certificate that a platform means. That is the real
 // one if exactly one fits, and a description of it otherwise.
 func SaveReported(ctx context.Context, tx pgx.Tx, deployment uuid.UUID, r Reported) (uuid.UUID, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT c.id FROM certificates c, (SELECT $1::timestamptz AS not_after, $2::text[] AS dns_names, $3::text AS signature_algorithm) r
-		WHERE c.sha256 IS NOT NULL AND `+sameCertificate+` LIMIT 2`, r.NotAfter, r.DNSNames, r.SignatureAlgorithm)
+		WHERE `+isKnown+` AND `+sameCertificate+` LIMIT 2`, r.NotAfter, r.DNSNames, r.SignatureAlgorithm)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -64,7 +71,7 @@ func SaveReported(ctx context.Context, tx pgx.Tx, deployment uuid.UUID, r Report
 	return id, err
 }
 
-// RemoveUnreported deletes descriptions that no platform gives any more.
+// RemoveUnreported deletes descriptions that no platform or log gives any more.
 func RemoveUnreported(ctx context.Context, q Querier) error {
 	_, err := q.Exec(ctx, `DELETE FROM certificates c WHERE sha256 IS NULL
 		AND NOT EXISTS (SELECT 1 FROM sightings WHERE certificate_id = c.id AND current)`)
@@ -76,8 +83,8 @@ func RemoveUnreported(ctx context.Context, q Querier) error {
 func replaceReported(ctx context.Context, q Querier, id uuid.UUID, c *certs.Certificate) error {
 	const described = `
 		SELECT r.id, r.owner_team_id FROM certificates r, certificates c
-		WHERE c.id = $1 AND r.sha256 IS NULL AND r.not_after = $2 AND ` + sameCertificate + `
-			AND NOT EXISTS (SELECT 1 FROM certificates c WHERE c.id <> $1 AND c.sha256 IS NOT NULL AND ` + sameCertificate + `)`
+		WHERE c.id = $1 AND ` + isDescribed + ` AND r.not_after = $2 AND ` + sameCertificate + `
+			AND NOT EXISTS (SELECT 1 FROM certificates c WHERE c.id <> $1 AND ` + isKnown + ` AND ` + sameCertificate + `)`
 	_, err := q.Exec(ctx, `
 		WITH described AS (`+described+`), moved AS (
 			INSERT INTO sightings (certificate_id, source, integration_id, deployment_id, first_seen, last_seen, current)

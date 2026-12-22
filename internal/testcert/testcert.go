@@ -10,6 +10,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -72,6 +73,14 @@ func (ca *CA) Issue(t testing.TB, o Options) tls.Certificate {
 	}
 	der := must(x509.CreateCertificate(rand.Reader, tmpl, ca.Cert, key.Public(), ca.Key))(t)
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key, Leaf: must(x509.ParseCertificate(der))(t)}
+}
+
+// Precertificate is what the CA logs before it issues c.
+func (ca *CA) Precertificate(t testing.TB, c *x509.Certificate) *x509.Certificate {
+	tmpl := *c
+	tmpl.ExtraExtensions = []pkix.Extension{{Id: asn1.ObjectIdentifier{1, 3, 6, 1, 4, 1, 11129, 2, 4, 3}, Critical: true, Value: asn1.NullBytes}}
+	der := must(x509.CreateCertificate(rand.Reader, &tmpl, ca.Cert, c.PublicKey, ca.Key))(t)
+	return must(x509.ParseCertificate(der))(t)
 }
 
 // Answer issues what a PEM certificate signing request asks for.

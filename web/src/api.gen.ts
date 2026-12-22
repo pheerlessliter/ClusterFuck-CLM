@@ -1003,7 +1003,7 @@ export interface components {
             id: string;
             /** @description Fingerprint of the DER certificate in lowercase hex. Empty if reported */
             sha256: string;
-            /** @description True if a platform only describes it, and does not share the certificate. The fingerprint, serial, subject and PEM are then empty, and the issuer and key type can be. It becomes the real certificate once that is found */
+            /** @description True if the certificate itself is not here, so that the fingerprint and PEM are empty. If a platform only describes it, the serial and subject are empty too, and the issuer and key type can be. If the Certificate Transparency logs only have its precertificate, the rest is known. It becomes the real certificate once that is found */
             reported: boolean;
             /** @description Common name, or the first DNS name */
             name: string;
@@ -1352,8 +1352,11 @@ export interface components {
             chain: string;
         };
         Sighting: {
-            /** @enum {string} */
-            source: "scan" | "import" | "integration";
+            /**
+             * @description `log` is a public Certificate Transparency log. It shows that the certificate was issued, not that it is in use
+             * @enum {string}
+             */
+            source: "scan" | "import" | "integration" | "log";
             /** @description Name of the integration that reported it */
             integration: string | null;
             /** Format: uuid */
@@ -1525,6 +1528,8 @@ export interface components {
             help: string;
             secret: boolean;
             optional: boolean;
+            /** @description True if it is a list, which can have one entry on each line */
+            lines: boolean;
             /** @description If not empty, the only values allowed */
             options: string[];
         };
@@ -1575,6 +1580,7 @@ export interface components {
             lastSuccessAt: string | null;
             problem: string | null;
             certificateCount: number;
+            /** @description Domains that it validates, or watches in the Certificate Transparency logs */
             domainCount: number;
             /** @description Places on the platform that serve certificates, even if it does not share the certificates themselves */
             deploymentCount: number;

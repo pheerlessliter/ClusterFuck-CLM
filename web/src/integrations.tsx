@@ -239,6 +239,14 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
                     <option key={o}>{o}</option>
                   ))}
                 </select>
+              ) : f.lines ? (
+                <textarea
+                  rows={6}
+                  spellCheck={false}
+                  required={!f.optional}
+                  value={value}
+                  onChange={(e) => set(e.target.value)}
+                />
               ) : (
                 <input
                   type={f.secret ? "password" : "text"}
@@ -281,7 +289,7 @@ function EditDialog({ kind, integration, onClose }: { kind: Kind; integration: I
             {kind.alerts ? "Send alerts" : "Sync automatically"}
           </label>
         )}
-        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay, unless it only described them."}</p>}
+        {confirming && <p>{kind.alerts ? "Its address will be deleted, and it gets no more alerts." : "Its credentials and domain list will be deleted. Certificates it found stay, unless it only described them, or found them in public logs and nothing else knows them."}</p>}
         <ErrorNote error={save.error ?? remove.error} />
         <span className="actions">
           <button className="primary" disabled={save.isPending}>

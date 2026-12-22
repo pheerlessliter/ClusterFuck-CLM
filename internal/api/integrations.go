@@ -29,7 +29,7 @@ func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsReque
 				continue
 			}
 			kind.Fields = append(kind.Fields, IntegrationField{
-				Name: f.Name, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Options: list(f.Options),
+				Name: f.Name, Label: f.Label, Help: f.Help, Secret: f.Secret, Optional: f.Optional, Lines: f.Lines, Options: list(f.Options),
 			})
 		}
 		out = append(out, kind)
@@ -42,7 +42,7 @@ const integrationQuery = `
 	       EXISTS (SELECT 1 FROM jobs WHERE integration_id = i.id AND status IN ('queued', 'running'))
 	           OR i.enabled AND i.next_sync_at <= now(),
 	       (SELECT count(DISTINCT certificate_id)::int FROM sightings WHERE integration_id = i.id AND current),
-	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id),
+	       (SELECT count(*)::int FROM domain_validations WHERE integration_id = i.id) + (SELECT count(*)::int FROM log_watches WHERE integration_id = i.id),
 	       (SELECT count(*)::int FROM deployments WHERE integration_id = i.id)
 	FROM integrations i `
 
@@ -174,6 +174,9 @@ func (s *Server) UpdateIntegration(ctx context.Context, r UpdateIntegrationReque
 
 func (s *Server) DeleteIntegration(ctx context.Context, r DeleteIntegrationRequestObject) (DeleteIntegrationResponseObject, error) {
 	err := s.change(ctx, "integration.deleted", func(tx pgx.Tx) (name string, _ map[string]any, err error) {
+		if err := store.ForgetLogged(ctx, tx, r.Id, nil); err != nil {
+			return "", nil, err
+		}
 		err = tx.QueryRow(ctx, `DELETE FROM integrations WHERE id = $1 RETURNING name`, r.Id).Scan(&name)
 		if err != nil {
 			return "", nil, err

@@ -26,14 +26,13 @@ import (
 const retrySync = 10 * time.Minute
 
 func (w *Worker) syncIntegration(ctx context.Context, j job) error {
-	skipped, gaps, every, syncErr := w.sync(ctx, *j.IntegrationID)
+	skipped, gaps, every, soonest, syncErr := w.sync(ctx, *j.IntegrationID)
 	if ctx.Err() != nil {
 		return context.Cause(ctx)
 	}
 	// A failed sync is a finding to show, not a job to repeat straight away:
 	// a rejected key will not fix itself.
 	status, problem := "succeeded", ""
-	var soonest *time.Duration
 	switch {
 	case syncErr != nil:
 		slog.Warn("sync failed", "integration", *j.IntegrationID, "error", syncErr)
@@ -67,14 +66,14 @@ func (w *Worker) syncIntegration(ctx context.Context, j job) error {
 }
 
 // sync also returns the time until the next one, for an integration that has no
-// interval of its own.
-func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []string, every time.Duration, err error) {
+// interval of its own, and maybe the longest time until then whatever the interval.
+func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []string, every time.Duration, soonest *time.Duration, err error) {
 	connection, every, err := w.connect(ctx, id)
 	if err != nil {
-		return 0, nil, w.Sync, err
+		return 0, nil, w.Sync, nil, err
 	}
 	if to, ok := connection.(integrations.Notifier); ok {
-		return 0, nil, every, w.notify(ctx, id, to)
+		return 0, nil, every, nil, w.notify(ctx, id, to)
 	}
 	// One part failing should not hide what the others can still report.
 	var errs []error
@@ -107,10 +106,21 @@ func (w *Worker) sync(ctx context.Context, id uuid.UUID) (skipped int, gaps []st
 	if lister, ok := connection.(integrations.ZoneLister); ok {
 		failed("DNS zones", w.syncZones(ctx, id, lister))
 	}
+	if watcher, ok := connection.(integrations.LogWatcher); ok {
+		n, err := w.syncLogs(ctx, id, watcher)
+		skipped += n
+		var busy *integrations.Busy
+		if errors.As(err, &busy) {
+			wait := max(busy.For, time.Minute)
+			soonest = &wait
+			err = &integrations.Incomplete{Reason: busy.Reason}
+		}
+		failed("logs", err)
+	}
 	if c, ok := connection.(integrations.Checker); ok {
 		failed("connection", c.Check(ctx))
 	}
-	return skipped, gaps, every, errors.Join(errs...)
+	return skipped, gaps, every, soonest, errors.Join(errs...)
 }
 
 func (w *Worker) connect(ctx context.Context, id uuid.UUID) (connection any, every time.Duration, err error) {
@@ -124,7 +134,7 @@ func DefaultSync(kind integrations.Kind, setting time.Duration) time.Duration {
 	if kind.Alerts {
 		return min(setting, alertEvery)
 	}
-	return setting
+	return max(setting, kind.Rare)
 }
 
 // Connect makes a client for an integration from its stored settings.

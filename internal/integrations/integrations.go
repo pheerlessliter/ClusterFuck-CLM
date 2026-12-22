@@ -18,6 +18,7 @@ type Field struct {
 	Secret   bool
 	Options  []string // if set, the only values allowed; the first is the default
 	Optional bool
+	Lines    bool // a list, so it needs room for more than one line
 	// Make is for a secret that only this server needs to know, such as the key
 	// of an account with a CA. It is made once, and nobody is asked for it.
 	Make func() (string, error)
@@ -40,6 +41,9 @@ type Kind struct {
 	Permissions []Permission
 	// Alerts means that Connect returns a Notifier.
 	Alerts bool
+	// Rare is the least default time between syncs, for a system that changes
+	// slowly or limits how often it can be asked.
+	Rare time.Duration
 	// Connect makes a client from complete settings. It does no network traffic.
 	Connect func(settings map[string]string) (any, error)
 }
@@ -129,6 +133,38 @@ type RecordWriter interface {
 type Checker interface {
 	Check(ctx context.Context) error
 }
+
+// LogWatcher finds certificates in the public Certificate Transparency logs.
+type LogWatcher interface {
+	// Watched returns the domains to look for. Each stands for its subdomains too.
+	Watched() []string
+	// Logged returns the next certificates for a domain. An empty position is
+	// the start. A Busy error means to go on later.
+	Logged(ctx context.Context, domain, position string) (LogPage, error)
+}
+
+type LogPage struct {
+	Found []Logged
+	Next  string // the position to go on from, even if this is the last page for now
+	More  bool
+}
+
+// Logged is an entry in the logs.
+type Logged struct {
+	X509 *x509.Certificate // nil if it could not be read
+	// Precertificate means that X509 is what the CA logged before it issued the
+	// certificate. The fingerprint of the certificate is then not known.
+	Precertificate bool
+	RevokedAt      *time.Time
+}
+
+// Busy is the error of a system that answers no more questions for a while.
+type Busy struct {
+	Reason string
+	For    time.Duration
+}
+
+func (e *Busy) Error() string { return e.Reason }
 
 type DomainLister interface {
 	// Domains returns every domain the system validates.
