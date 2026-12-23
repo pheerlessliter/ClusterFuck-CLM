@@ -89,14 +89,14 @@ func (w *Worker) prove(ctx context.Context, r request, ca integrations.Validator
 // write adds the record to the zone that the world uses, if this server may.
 // If not, it says why someone has to do that by hand.
 func (w *Worker) write(ctx context.Context, d *dnsRecord, host dnshost.Host) (byHand string, err error) {
-	var name string
+	var name, kind string
 	var may bool
 	err = w.Store.QueryRow(ctx, `
-		SELECT z.integration_id, z.external_id, z.name, z.place, i.name, i.enabled AND COALESCE(i.settings ->> $3 = $4, false) AS may
+		SELECT z.integration_id, z.external_id, z.name, z.place, i.name, i.enabled AND COALESCE(i.settings ->> $3 = $4, false) AS may, i.kind
 		FROM dns_zones z JOIN integrations i ON i.id = z.integration_id
-		WHERE z.name = $1 AND z.nameservers && $2 ORDER BY may DESC, i.name, z.place LIMIT 1`,
-		host.Zone, host.Nameservers, integrations.WritingSetting, integrations.WritingOn).Scan(
-		&d.Integration, &d.Zone.ExternalID, &d.Zone.Name, &d.Zone.Place, &name, &may)
+		WHERE z.name = $1 AND zone_in_use(z, $2, $5) ORDER BY may DESC, i.name, z.place LIMIT 1`,
+		host.Zone, host.Nameservers, integrations.WritingSetting, integrations.WritingOn, dnshost.Provider(host.Nameservers)).Scan(
+		&d.Integration, &d.Zone.ExternalID, &d.Zone.Name, &d.Zone.Place, &name, &may, &kind)
 	if errors.Is(err, pgx.ErrNoRows) {
 		d.Integration = nil
 		if host.Zone == "" {
@@ -110,7 +110,12 @@ func (w *Worker) write(ctx context.Context, d *dnsRecord, host dnshost.Host) (by
 	}
 	if !may {
 		d.Integration = nil
-		return fmt.Sprintf("Someone has to add the TXT record %s by hand, because writing validation records is turned off for %s.", d.Target, name), nil
+		why := "writing validation records is turned off for " + name
+		i := slices.IndexFunc(w.Kinds, func(k integrations.Kind) bool { return k.ID == kind })
+		if i >= 0 && !slices.ContainsFunc(w.Kinds[i].Fields, func(f integrations.Field) bool { return f.Name == integrations.WritingSetting }) {
+			why = "the zones in " + name + " can only be read here"
+		}
+		return fmt.Sprintf("Someone has to add the TXT record %s by hand, because %s.", d.Target, why), nil
 	}
 	writer, err := connectAs[integrations.RecordWriter](ctx, w.Store, w.Kinds, w.Secrets, *d.Integration, ErrNotWriting)
 	if err != nil {

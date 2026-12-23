@@ -995,6 +995,32 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/DomainPage" }
         default: { $ref: "#/components/responses/Error" }
+  /zones:
+    get:
+      operationId: listZones
+      tags: [Domains]
+      summary: List the public DNS zones in connected systems, undelegated ones first
+      description: |
+        Several systems can have a zone of the same name. The status tells
+        which one the world uses.
+      x-min-role: viewer
+      parameters:
+        - name: q
+          in: query
+          description: Part of the zone, the integration, the place in it, or who runs the public nameservers
+          schema: { type: string, maxLength: 200 }
+        - name: status
+          in: query
+          schema: { $ref: "#/components/schemas/ZoneStatus" }
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ZonePage" }
+        default: { $ref: "#/components/responses/Error" }
   /integration-kinds:
     get:
       operationId: listIntegrationKinds
@@ -2287,6 +2313,40 @@ components:
         nameservers: { type: array, items: { type: string } }
         integration: { type: string, nullable: true, description: "Name of the integration that hosts the zone, if it is connected" }
         place: { type: string, nullable: true, example: "web-team (123456789012)", description: "Where in that system, such as the AWS account" }
+    ZoneStatus:
+      type: string
+      description: |
+        `in_use`: the public DNS sends the world to this zone. `undelegated`: it
+        sends nobody there, because no nameservers are set for the name.
+        `elsewhere`: the name has other nameservers, so this copy is not used.
+        `unknown`: it has not been looked up yet, or could not be.
+      enum: [in_use, undelegated, elsewhere, unknown]
+    Zone:
+      type: object
+      required: [id, name, integration, place, status, nameservers, public]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        integration: { type: string, description: Name of the integration that has the zone }
+        place: { type: string, example: "web-team (123456789012)", description: "Where in that system, such as the AWS account. Empty if it has only one place" }
+        status: { $ref: "#/components/schemas/ZoneStatus" }
+        nameservers: { type: array, items: { type: string }, description: "What the system gave the zone. Empty if it does not say" }
+        public: { $ref: "#/components/schemas/ZonePublic" }
+    ZonePublic:
+      type: object
+      nullable: true
+      description: What the public DNS says about the name. Null until it has been looked up.
+      required: [nameservers, provider, checkedAt]
+      properties:
+        nameservers: { type: array, items: { type: string }, description: Empty if the zone is undelegated }
+        provider: { type: string, example: Route 53, description: "Who runs those nameservers, or their own domain if they are not a known provider" }
+        checkedAt: { type: string, format: date-time }
+    ZonePage:
+      type: object
+      required: [items, total]
+      properties:
+        items: { type: array, items: { $ref: "#/components/schemas/Zone" } }
+        total: { type: integer }
     DomainPage:
       type: object
       required: [items, total]

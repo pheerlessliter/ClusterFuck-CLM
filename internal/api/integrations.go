@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -206,6 +207,43 @@ func (s *Server) SyncIntegration(ctx context.Context, r SyncIntegrationRequestOb
 		return nil, errNotFound
 	}
 	return SyncIntegration202JSONResponse(job), err
+}
+
+func (s *Server) ListZones(ctx context.Context, r ListZonesRequestObject) (ListZonesResponseObject, error) {
+	q := "%"
+	if r.Params.Q != nil {
+		q = strings.ToLower(contains(*r.Params.Q))
+	}
+	const from = ` FROM zone_inventory WHERE (name LIKE $1 OR lower(integration_name) LIKE $1 OR lower(place) LIKE $1 OR lower(public_provider) LIKE $1)
+		AND ($2::text IS NULL OR status = $2)`
+	var out ZonePage
+	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, q, r.Params.Status).Scan(&out.Total); err != nil {
+		return nil, err
+	}
+	limit, offset := page(r.Params.Limit, r.Params.Offset)
+	rows, err := s.Store.Query(ctx, `SELECT id, name, integration_name, place, status, nameservers,
+		public_nameservers, public_provider, checked_at`+from+`
+		ORDER BY array_position('{undelegated,elsewhere,unknown,in_use}', status), name, integration_name, id LIMIT $3 OFFSET $4`,
+		q, r.Params.Status, limit, offset)
+	if err != nil {
+		return nil, err
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (z Zone, err error) {
+		var public []string
+		var provider *string
+		var checked *time.Time
+		err = row.Scan(&z.Id, &z.Name, &z.Integration, &z.Place, &z.Status, &z.Nameservers, &public, &provider, &checked)
+		if checked != nil {
+			z.Public = &ZonePublic{Nameservers: list(public), Provider: *provider, CheckedAt: *checked}
+			if z.Status == Undelegated {
+				// Those of the zone above it say nothing about this one.
+				z.Public.Nameservers, z.Public.Provider = []string{}, ""
+			}
+		}
+		return z, err
+	})
+	out.Items = list(items)
+	return ListZones200JSONResponse(out), err
 }
 
 func (s *Server) ListDomains(ctx context.Context, r ListDomainsRequestObject) (ListDomainsResponseObject, error) {

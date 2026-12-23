@@ -790,6 +790,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the public DNS zones in connected systems, undelegated ones first
+         * @description Several systems can have a zone of the same name. The status tells
+         *     which one the world uses.
+         */
+        get: operations["listZones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/integration-kinds": {
         parameters: {
             query?: never;
@@ -1988,6 +2009,46 @@ export interface components {
              */
             place: string | null;
         } | null;
+        /**
+         * @description `in_use`: the public DNS sends the world to this zone. `undelegated`: it
+         *     sends nobody there, because no nameservers are set for the name.
+         *     `elsewhere`: the name has other nameservers, so this copy is not used.
+         *     `unknown`: it has not been looked up yet, or could not be.
+         * @enum {string}
+         */
+        ZoneStatus: "in_use" | "undelegated" | "elsewhere" | "unknown";
+        Zone: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description Name of the integration that has the zone */
+            integration: string;
+            /**
+             * @description Where in that system, such as the AWS account. Empty if it has only one place
+             * @example web-team (123456789012)
+             */
+            place: string;
+            status: components["schemas"]["ZoneStatus"];
+            /** @description What the system gave the zone. Empty if it does not say */
+            nameservers: string[];
+            public: components["schemas"]["ZonePublic"];
+        };
+        /** @description What the public DNS says about the name. Null until it has been looked up. */
+        ZonePublic: {
+            /** @description Empty if the zone is undelegated */
+            nameservers: string[];
+            /**
+             * @description Who runs those nameservers, or their own domain if they are not a known provider
+             * @example Route 53
+             */
+            provider: string;
+            /** Format: date-time */
+            checkedAt: string;
+        } | null;
+        ZonePage: {
+            items: components["schemas"]["Zone"][];
+            total: number;
+        };
         DomainPage: {
             items: components["schemas"]["Domain"][];
             total: number;
@@ -3499,6 +3560,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DomainPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listZones: {
+        parameters: {
+            query?: {
+                /** @description Part of the zone, the integration, the place in it, or who runs the public nameservers */
+                q?: string;
+                status?: components["schemas"]["ZoneStatus"];
+                limit?: components["parameters"]["Limit"];
+                offset?: components["parameters"]["Offset"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ZonePage"];
                 };
             };
             default: components["responses"]["Error"];

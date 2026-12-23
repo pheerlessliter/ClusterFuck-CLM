@@ -291,6 +291,11 @@ func TestIntegrations(t *testing.T) {
 		f.fake.zones = []integrations.Zone{
 			{ExternalID: "z1", Name: "one.example", Place: "abandoned", Nameservers: []string{"ns-9.awsdns-09.org"}},
 			{ExternalID: "z2", Name: "one.example", Place: "web-team", Nameservers: []string{"ns-1.awsdns-01.org."}},
+			{ExternalID: "z3", Name: "dev.one.example", Nameservers: []string{"ns-1.awsdns-01.org."}},
+			{ExternalID: "z4", Name: "three.example", Nameservers: []string{"ns-1.awsdns-01.org."}},
+			{ExternalID: "z5", Name: "mark.example", Provider: "MarkMonitor"},
+			{ExternalID: "z6", Name: "one.example", Place: "old", Provider: "MarkMonitor"},
+			{ExternalID: "z7", Name: "parked.example", Provider: "MarkMonitor"},
 		}
 	})
 
@@ -302,7 +307,7 @@ func TestIntegrations(t *testing.T) {
 	go func() {
 		defer close(done)
 		(&worker.Worker{Store: f.store, Kinds: f.kinds, Secrets: f.secrets, Scanner: &scan.Scanner{},
-			Resolver: fakeDNS{"com.": "a.gtld-servers.net.", "one.example.": "NS-1.awsdns-01.org.", "three.example.": "broken"},
+			Resolver: fakeDNS{"com.": "a.gtld-servers.net.", "one.example.": "NS-1.awsdns-01.org.", "three.example.": "broken", "mark.example.": "ns1.markmonitor.com."},
 			Interval: time.Hour, Sync: time.Hour, Parallel: 2, Poll: 20 * time.Millisecond}).Run(ctx)
 	}()
 	t.Cleanup(func() { cancel(); <-done })
@@ -363,6 +368,29 @@ func TestIntegrations(t *testing.T) {
 	viewer.want(200, "GET", "/domains?q=TWO&status=expiring", nil, &domains)
 	if domains.Total != 1 || domains.Items[0].Integration != "CA" {
 		t.Fatalf("got %+v", domains)
+	}
+
+	var zones api.ZonePage
+	viewer.want(200, "GET", "/zones", nil, &zones)
+	var states []string
+	for _, z := range zones.Items {
+		states = append(states, strings.TrimSpace(z.Name+" "+z.Place)+": "+string(z.Status))
+	}
+	slices.Sort(states)
+	if want := []string{"dev.one.example: undelegated", "mark.example: in_use", "one.example abandoned: elsewhere", "one.example old: elsewhere",
+		"one.example web-team: in_use", "parked.example: undelegated", "three.example: unknown"}; zones.Total != 7 || !slices.Equal(states, want) {
+		t.Fatalf("got %q", states)
+	}
+	if first, last := zones.Items[0], zones.Items[6]; first.Status != "undelegated" || first.Public == nil || first.Public.Provider != "" || last.Status != "in_use" || last.Public.Provider != "Route 53" {
+		t.Fatalf("got %+v and %+v", first.Public, last.Public)
+	}
+	viewer.want(200, "GET", "/zones?q=MARKMONITOR&status=in_use", nil, &zones)
+	if zones.Total != 1 || zones.Items[0].Name != "mark.example" {
+		t.Fatalf("got %+v", zones)
+	}
+	viewer.want(200, "GET", "/zones?status=unknown", nil, &zones)
+	if zones.Total != 1 || zones.Items[0].Public != nil {
+		t.Fatalf("got %+v", zones)
 	}
 
 	// A blank secret keeps the stored one. A later revocation and a removed

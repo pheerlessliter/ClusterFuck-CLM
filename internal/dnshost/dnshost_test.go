@@ -91,6 +91,7 @@ func TestProvider(t *testing.T) {
 	for want, ns := range map[string][]string{
 		"Route 53":         {"ns-1.awsdns-01.org", "ns-2.awsdns-02.co.uk"},
 		"NS1 and Route 53": {"ns-1.awsdns-01.org", "dns1.p01.nsone.net"},
+		"MarkMonitor":      {"ns1.markmonitor.com", "ns2.markmonitor.com"},
 		"dns-host.example": {"a.dns-host.example", "b.dns-host.example"},
 		"":                 nil,
 	} {

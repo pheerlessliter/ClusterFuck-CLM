@@ -289,22 +289,26 @@ func (w *Worker) syncZones(ctx context.Context, id uuid.UUID, lister integration
 	if err != nil && !errors.As(err, &gaps) {
 		return err
 	}
-	seen := []string{}
+	seen, names := []string{}, map[string]bool{}
 	for _, z := range zones {
+		names[z.Name] = true
 		seen = append(seen, z.ExternalID)
 		nameservers := []string{}
 		for _, ns := range z.Nameservers {
 			nameservers = append(nameservers, strings.ToLower(strings.TrimSuffix(ns, ".")))
 		}
 		if _, err := w.Store.Exec(ctx, `
-			INSERT INTO dns_zones (integration_id, external_id, name, place, nameservers) VALUES ($1, $2, $3, $4, $5)
+			INSERT INTO dns_zones (integration_id, external_id, name, place, nameservers, provider) VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (integration_id, external_id) DO UPDATE SET name = EXCLUDED.name, place = EXCLUDED.place,
-				nameservers = EXCLUDED.nameservers, last_seen = now()`,
-			id, z.ExternalID, z.Name, z.Place, nameservers); err != nil {
+				nameservers = EXCLUDED.nameservers, provider = EXCLUDED.provider, last_seen = now()`,
+			id, z.ExternalID, z.Name, z.Place, nameservers, z.Provider); err != nil {
 			return err
 		}
 	}
 	if err := w.removeGone(ctx, "dns_zones", id, seen, gaps); err != nil {
+		return err
+	}
+	if err := w.findHosts(ctx, names); err != nil {
 		return err
 	}
 	return err
@@ -404,21 +408,21 @@ func (w *Worker) syncDomains(ctx context.Context, id uuid.UUID, lister integrati
 	}); err != nil {
 		return err
 	}
-	return w.findHosts(ctx, domains)
+	names := map[string]bool{}
+	for _, d := range domains {
+		names[d.Name] = true
+	}
+	return w.findHosts(ctx, names)
 }
 
-// findHosts looks up who hosts the DNS of each domain.
-func (w *Worker) findHosts(ctx context.Context, domains []integrations.Domain) error {
-	if len(domains) == 0 {
+// findHosts looks up who hosts the DNS of each domain or zone.
+func (w *Worker) findHosts(ctx context.Context, names map[string]bool) error {
+	if len(names) == 0 {
 		return nil
 	}
 	if !dnshost.Works(ctx, w.Resolver) {
 		slog.Warn("this server cannot look up public names, so the DNS host of each domain is not known. CLM_DNS_SERVER can name a DNS server that can")
 		return ctx.Err()
-	}
-	names := map[string]bool{}
-	for _, d := range domains {
-		names[d.Name] = true
 	}
 	group, ctx := errgroup.WithContext(ctx)
 	group.SetLimit(8)
