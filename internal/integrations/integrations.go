@@ -30,10 +30,23 @@ type Permission struct {
 	When string // if set, it is only needed then
 }
 
+// Category is the part that a system plays, to find it among many others.
+type Category string
+
+const (
+	CategoryCA         Category = "certificate_authority"
+	CategoryDNS        Category = "dns"
+	CategoryEdge       Category = "edge"  // between the outside world and the servers
+	CategoryCloud      Category = "cloud" // the certificate store of a cloud
+	CategoryMonitoring Category = "monitoring"
+	CategoryAlerts     Category = "alerts"
+)
+
 // Kind describes a system that can be connected.
 type Kind struct {
 	ID          string
 	Name        string
+	Category    Category
 	Description string
 	Fields      []Field
 	// Permissions is what the credentials must be allowed to do, by the names

@@ -287,6 +287,36 @@ func (e InsightSeverity) Valid() bool {
 	}
 }
 
+// Defines values for IntegrationKindCategory.
+const (
+	Alerts               IntegrationKindCategory = "alerts"
+	CertificateAuthority IntegrationKindCategory = "certificate_authority"
+	Cloud                IntegrationKindCategory = "cloud"
+	Dns                  IntegrationKindCategory = "dns"
+	Edge                 IntegrationKindCategory = "edge"
+	Monitoring           IntegrationKindCategory = "monitoring"
+)
+
+// Valid indicates whether the value is a known member of the IntegrationKindCategory enum.
+func (e IntegrationKindCategory) Valid() bool {
+	switch e {
+	case Alerts:
+		return true
+	case CertificateAuthority:
+		return true
+	case Cloud:
+		return true
+	case Dns:
+		return true
+	case Edge:
+		return true
+	case Monitoring:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for JobStatus.
 const (
 	JobStatusFailed    JobStatus = "failed"
@@ -1252,6 +1282,9 @@ type IntegrationKind struct {
 	// Alerts True if it sends alerts, instead of bringing anything in
 	Alerts bool `json:"alerts"`
 
+	// Category What part it plays. `edge` sits between the outside world and the servers, such as a CDN or a firewall. `cloud` is the certificate store of a cloud
+	Category IntegrationKindCategory `json:"category"`
+
 	// DefaultSyncMinutes Minutes between syncs of an integration that has no `syncMinutes`
 	DefaultSyncMinutes int                `json:"defaultSyncMinutes"`
 	Description        string             `json:"description"`
@@ -1262,6 +1295,9 @@ type IntegrationKind struct {
 	// Permissions What the credentials must be allowed to do
 	Permissions []IntegrationPermission `json:"permissions"`
 }
+
+// IntegrationKindCategory What part it plays. `edge` sits between the outside world and the servers, such as a CDN or a firewall. `cloud` is the certificate store of a cloud
+type IntegrationKindCategory string
 
 // IntegrationPermission defines model for IntegrationPermission.
 type IntegrationPermission struct {

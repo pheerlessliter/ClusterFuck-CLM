@@ -2028,6 +2028,11 @@ export interface components {
         IntegrationKind: {
             id: string;
             name: string;
+            /**
+             * @description What part it plays. `edge` sits between the outside world and the servers, such as a CDN or a firewall. `cloud` is the certificate store of a cloud
+             * @enum {string}
+             */
+            category: "certificate_authority" | "dns" | "edge" | "cloud" | "monitoring" | "alerts";
             description: string;
             /** @description True if it sends alerts, instead of bringing anything in */
             alerts: boolean;

@@ -65,7 +65,10 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px;
 .check { display: flex; align-items: center; gap: 10px; font-weight: 400; min-height: 36px; }
 
 .title { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 24px; }
-.rows + .title { margin-top: 48px; }
+.rows + .title, .kinds + .title { margin-top: 48px; }
+.kinds + .kinds { margin-top: 36px; }
+.kinds h3 { margin: 0; font-size: 17px; }
+.kinds .rows { margin-top: 10px; }
 .back { display: inline-block; margin-bottom: 12px; color: var(--muted); }
 
 .views { display: flex; border-block: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; }

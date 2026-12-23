@@ -20,6 +20,18 @@ const useIntegrations = () =>
     refetchInterval: (s) => (s.state.data?.some((i) => i.syncing) ? 2000 : 30_000),
   });
 
+/** The sections under "Connect a system", in order. Alerts have a place of their own. */
+const sections: Record<Exclude<Kind["category"], "alerts">, { title: string; about: string }> = {
+  certificate_authority: { title: "Certificate Authorities", about: "Issue your certificates." },
+  dns: { title: "DNS Platforms", about: "Host your zones, and the records that prove a domain is yours." },
+  edge: {
+    title: "Edge Services",
+    about: "CDNs, WAFs and firewalls that sit between the outside world and your servers.",
+  },
+  cloud: { title: "Cloud Certificate Stores", about: "Hold certificates for the load balancers and other services of a cloud." },
+  monitoring: { title: "Monitoring", about: "Find certificates that nothing else here knows about." },
+};
+
 /** When it syncs, for one that is turned on. */
 function schedule(i: Integration, kind?: Kind) {
   const minutes = i.syncMinutes ?? kind?.defaultSyncMinutes;
@@ -74,7 +86,13 @@ export function Integrations() {
           <div className="title">
             <h2>Connect a system</h2>
           </div>
-          <KindList kinds={kinds.data?.filter((k) => !k.alerts)} onConnect={connect} />
+          {Object.entries(sections).map(([category, { title, about }]) => (
+            <section key={category} className="kinds" aria-label={title}>
+              <h3>{title}</h3>
+              <small>{about}</small>
+              <KindList kinds={kinds.data?.filter((k) => k.category === category)} onConnect={connect} />
+            </section>
+          ))}
           <div className="title">
             <h2>Send alerts</h2>
           </div>

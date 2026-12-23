@@ -13,6 +13,7 @@ import (
 var DNSKind = integrations.Kind{
 	ID:          "cloudflare_dns",
 	Name:        "Cloudflare DNS",
+	Category:    integrations.CategoryDNS,
 	Description: "Reads which DNS zones Cloudflare hosts, so that each domain shows where its records live. It can prove to a CA that a domain is yours, once you turn that on.",
 	Permissions: []integrations.Permission{
 		{Name: "Zone: Zone: Read", Why: "Lists your zones."},

@@ -23,6 +23,7 @@ import (
 var Kind = integrations.Kind{
 	ID:          "cloudflare",
 	Name:        "Cloudflare SSL/TLS",
+	Category:    integrations.CategoryEdge,
 	Description: "Reads edge certificates in every zone and shows renewals that are stuck. Works for partial zones too, with their DNS elsewhere. It changes nothing in Cloudflare.",
 	Permissions: []integrations.Permission{
 		{Name: "Zone: Zone: Read", Why: "Lists your zones."},

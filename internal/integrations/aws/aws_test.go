@@ -446,6 +446,55 @@ func TestRecords(t *testing.T) {
 	}
 }
 
+func TestRoute53(t *testing.T) {
+	f := newFake(t)
+	f.accounts = []obj{{"Id": "111111111111", "Name": "main", "State": "ACTIVE"}, {"Id": "222222222222", "Name": "web", "State": "ACTIVE"}}
+	in := map[string]string{"access_key_id": "AKIA111111111111", "secret_access_key": "s"}
+	connect := func(more map[string]string) any {
+		t.Helper()
+		all := maps.Clone(in)
+		maps.Copy(all, more)
+		s, secret, err := DNSKind.Split(all, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		maps.Copy(s, secret)
+		c, err := DNSKind.Connect(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return c
+	}
+	c := connect(nil)
+	if _, ok := c.(integrations.DeploymentLister); ok {
+		t.Error("it would read certificates too")
+	}
+	if _, ok := c.(integrations.RecordWriter); ok {
+		t.Error("it can write although nobody turned that on")
+	}
+	if got, err := c.(integrations.ZoneLister).Zones(t.Context()); err != nil || len(got) != 1 || got[0].Name != "shop.example" || got[0].Place != "111111111111" {
+		t.Errorf("got %+v: %v", got, err)
+	}
+
+	c = connect(map[string]string{"scope": organization, "role": "clm-read", "external_id": "shared", "dns_writing": "on"})
+	if _, ok := c.(integrations.DeploymentLister); ok {
+		t.Error("it would read certificates too")
+	}
+	got, err := c.(integrations.ZoneLister).Zones(t.Context())
+	i := slices.IndexFunc(got, func(z integrations.Zone) bool { return z.Place == "web (222222222222)" })
+	if err != nil || len(got) != 2 || i < 0 {
+		t.Fatalf("got %+v: %v", got, err)
+	}
+	if err := c.(integrations.RecordWriter).AddTXT(t.Context(), got[i], "_acme-challenge.shop.example", "one"); err != nil || !slices.Equal(f.txt, []string{`"one"`}) {
+		t.Errorf("got %v: %v", f.txt, err)
+	}
+	for op := range f.calls {
+		if !slices.Contains([]string{"GetCallerIdentity", "AssumeRole", "ListAccounts"}, op) {
+			t.Errorf("it needs a permission for %s, which the form does not list", op)
+		}
+	}
+}
+
 func TestInventory(t *testing.T) {
 	f := newFake(t)
 	home := settings(map[string]string{"scope": inventory, "regions": "us-east-1"})

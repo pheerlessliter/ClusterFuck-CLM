@@ -2326,10 +2326,14 @@ components:
         when: { type: string, example: you turn on requests, description: "If not empty, it is only needed when this is so" }
     IntegrationKind:
       type: object
-      required: [id, name, description, alerts, defaultSyncMinutes, permissions, fields]
+      required: [id, name, category, description, alerts, defaultSyncMinutes, permissions, fields]
       properties:
         id: { type: string }
         name: { type: string }
+        category:
+          type: string
+          enum: [certificate_authority, dns, edge, cloud, monitoring, alerts]
+          description: "What part it plays. `edge` sits between the outside world and the servers, such as a CDN or a firewall. `cloud` is the certificate store of a cloud"
         description: { type: string }
         alerts: { type: boolean, description: "True if it sends alerts, instead of bringing anything in" }
         defaultSyncMinutes: { type: integer, description: Minutes between syncs of an integration that has no `syncMinutes` }

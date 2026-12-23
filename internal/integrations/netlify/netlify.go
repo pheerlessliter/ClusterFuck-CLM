@@ -20,6 +20,7 @@ import (
 var Kind = integrations.Kind{
 	ID:          "netlify",
 	Name:        "Netlify",
+	Category:    integrations.CategoryEdge,
 	Description: "Reads the certificates of sites with a custom domain and shows renewals that are late. It changes nothing in Netlify.",
 	Permissions: []integrations.Permission{
 		{Name: "Access to the team that owns the sites", Why: "Reads sites and their certificates. Netlify has no read-only tokens, so use a user with as little access as possible."},

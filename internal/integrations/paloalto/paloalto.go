@@ -40,6 +40,7 @@ func Kind(control func(network, address string, c syscall.RawConn) error, roots 
 	return integrations.Kind{
 		ID:          "paloalto",
 		Name:        "Palo Alto Networks",
+		Category:    integrations.CategoryEdge,
 		Description: "Reads the certificates of a firewall, or of the templates in Panorama, and shows what uses them. Can also renew them on a firewall, where the private key never leaves it.",
 		Permissions: []integrations.Permission{
 			{Name: "XML API: Configuration", Why: "Reads the certificates and what uses them."},
