@@ -629,6 +629,30 @@ func (e WorkflowStep) Valid() bool {
 	}
 }
 
+// Defines values for ZoneStatus.
+const (
+	Elsewhere   ZoneStatus = "elsewhere"
+	InUse       ZoneStatus = "in_use"
+	Undelegated ZoneStatus = "undelegated"
+	Unknown     ZoneStatus = "unknown"
+)
+
+// Valid indicates whether the value is a known member of the ZoneStatus enum.
+func (e ZoneStatus) Valid() bool {
+	switch e {
+	case Elsewhere:
+		return true
+	case InUse:
+		return true
+	case Undelegated:
+		return true
+	case Unknown:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListDomainsParamsStatus.
 const (
 	ListDomainsParamsStatusExpired  ListDomainsParamsStatus = "expired"
@@ -1970,6 +1994,57 @@ type WorkflowInput struct {
 // `hand_over` takes their place if the owners install it themselves.
 type WorkflowStep string
 
+// Zone defines model for Zone.
+type Zone struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Integration Name of the integration that has the zone
+	Integration string `json:"integration"`
+	Name        string `json:"name"`
+
+	// Nameservers What the system gave the zone. Empty if it does not say
+	Nameservers []string `json:"nameservers"`
+
+	// Place Where in that system, such as the AWS account. Empty if it has only one place
+	//
+	// Example: web-team (123456789012)
+	Place string `json:"place"`
+
+	// Public What the public DNS says about the name. Null until it has been looked up.
+	Public *ZonePublic `json:"public"`
+
+	// Status `in_use`: the public DNS sends the world to this zone. `undelegated`: it
+	// sends nobody there, because no nameservers are set for the name.
+	// `elsewhere`: the name has other nameservers, so this copy is not used.
+	// `unknown`: it has not been looked up yet, or could not be.
+	Status ZoneStatus `json:"status"`
+}
+
+// ZonePage defines model for ZonePage.
+type ZonePage struct {
+	Items []Zone `json:"items"`
+	Total int    `json:"total"`
+}
+
+// ZonePublic What the public DNS says about the name. Null until it has been looked up.
+type ZonePublic struct {
+	CheckedAt time.Time `json:"checkedAt"`
+
+	// Nameservers Empty if the zone is undelegated
+	Nameservers []string `json:"nameservers"`
+
+	// Provider Who runs those nameservers, or their own domain if they are not a known provider
+	//
+	// Example: Route 53
+	Provider string `json:"provider"`
+}
+
+// ZoneStatus `in_use`: the public DNS sends the world to this zone. `undelegated`: it
+// sends nobody there, because no nameservers are set for the name.
+// `elsewhere`: the name has other nameservers, so this copy is not used.
+// `unknown`: it has not been looked up yet, or could not be.
+type ZoneStatus string
+
 // CertificateLocationUnknown defines model for CertificateLocationUnknown.
 type CertificateLocationUnknown = bool
 
@@ -2336,6 +2411,15 @@ type UseWorkflowForTeamJSONBody struct {
 	TeamId openapi_types.UUID `json:"teamId"`
 }
 
+// ListZonesParams defines parameters for ListZones.
+type ListZonesParams struct {
+	// Q Part of the zone, the integration, the place in it, or who runs the public nameservers
+	Q      *string     `form:"q,omitempty" json:"q,omitempty"`
+	Status *ZoneStatus `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *Limit      `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *Offset     `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // RequestCertificateJSONRequestBody defines body for RequestCertificate for application/json ContentType.
 type RequestCertificateJSONRequestBody RequestCertificateJSONBody
 
@@ -2644,6 +2728,9 @@ type ServerInterface interface {
 	// UseWorkflowForTeam Use a workflow for all current certificates of a team
 	// (POST /workflows/{id}/team)
 	UseWorkflowForTeam(w http.ResponseWriter, r *http.Request, id Id)
+	// ListZones List the public DNS zones in connected systems, undelegated ones first
+	// (GET /zones)
+	ListZones(w http.ResponseWriter, r *http.Request, params ListZonesParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -4944,6 +5031,78 @@ func (siw *ServerInterfaceWrapper) UseWorkflowForTeam(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// ListZones operation middleware
+func (siw *ServerInterfaceWrapper) ListZones(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListZonesParams
+
+	// ------------- Optional query parameter "q" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "q", r.URL.Query(), &params.Q, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "q"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "q", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "status" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "status", r.URL.Query(), &params.Status, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "status"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "status", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "offset", r.URL.Query(), &params.Offset, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "offset"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListZones(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -5110,6 +5269,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/locations/{id}/check", wrapper.CheckLocation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/deployments", wrapper.ListDeployments)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/domains", wrapper.ListDomains)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/zones", wrapper.ListZones)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integration-kinds", wrapper.ListIntegrationKinds)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/integrations", wrapper.ListIntegrations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/integrations", wrapper.CreateIntegration)
@@ -7941,6 +8101,45 @@ func (response UseWorkflowForTeamdefaultJSONResponse) VisitUseWorkflowForTeamRes
 	return err
 }
 
+type ListZonesRequestObject struct {
+	Params ListZonesParams
+}
+
+type ListZonesResponseObject interface {
+	VisitListZonesResponse(w http.ResponseWriter) error
+}
+
+type ListZones200JSONResponse ZonePage
+
+func (response ListZones200JSONResponse) VisitListZonesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListZonesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListZonesdefaultJSONResponse) VisitListZonesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// ListAuditEvents Audit log, newest first
@@ -8162,6 +8361,9 @@ type StrictServerInterface interface {
 	// UseWorkflowForTeam Use a workflow for all current certificates of a team
 	// (POST /workflows/{id}/team)
 	UseWorkflowForTeam(ctx context.Context, request UseWorkflowForTeamRequestObject) (UseWorkflowForTeamResponseObject, error)
+	// ListZones List the public DNS zones in connected systems, undelegated ones first
+	// (GET /zones)
+	ListZones(ctx context.Context, request ListZonesRequestObject) (ListZonesResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -10243,6 +10445,32 @@ func (sh *strictHandler) UseWorkflowForTeam(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UseWorkflowForTeamResponseObject); ok {
 		if err := validResponse.VisitUseWorkflowForTeamResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListZones operation middleware
+func (sh *strictHandler) ListZones(w http.ResponseWriter, r *http.Request, params ListZonesParams) {
+	var request ListZonesRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListZones(ctx, request.(ListZonesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListZones")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListZonesResponseObject); ok {
+		if err := validResponse.VisitListZonesResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

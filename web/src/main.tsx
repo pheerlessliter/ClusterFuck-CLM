@@ -6,7 +6,7 @@ import { Account, Activity, People } from "./access";
 import { atLeast, queryClient } from "./api";
 import { Hostnames, Platforms, Scanned } from "./locations";
 import { CaReports, Findings, Insights } from "./insights";
-import { Domains, Integrations } from "./integrations";
+import { Domains, Integrations, Zones } from "./integrations";
 import { CertificatePage, Inventory } from "./inventory";
 import { ReplacementPage } from "./replacements";
 import { Scanners } from "./scanners";
@@ -66,6 +66,7 @@ function App() {
         <Route path="/locations/platforms" element={<Platforms />} />
         <Route path="/locations/scanned" element={<Scanned />} />
         <Route path="/domains" element={<Domains />} />
+        <Route path="/domains/zones" element={<Zones />} />
         <Route path="/workflows" element={<Workflows />} />
         <Route path="/integrations" element={<Integrations />} />
         <Route path="/scanners" element={<Scanners />} />

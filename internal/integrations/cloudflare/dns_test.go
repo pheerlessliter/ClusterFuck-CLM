@@ -23,7 +23,8 @@ func TestZones(t *testing.T) {
 	c := New(srv.URL, "secret")
 	c.rest.Every = 0
 	got, err := DNS{c}.Zones(t.Context())
-	want := []integrations.Zone{{ExternalID: "z1", Name: "a.example", Place: "Web", Nameservers: []string{"ada.ns.cloudflare.com", "ns1.a.example"}}}
+	want := []integrations.Zone{{ExternalID: "z1", Name: "a.example", Place: "Web", Nameservers: []string{"ada.ns.cloudflare.com", "ns1.a.example"}},
+		{ExternalID: "z3", Name: "c.example", Nameservers: []string{"ada.ns.cloudflare.com"}}}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v: %v", got, err)
 	}

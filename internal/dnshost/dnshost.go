@@ -187,6 +187,7 @@ var providers = []struct{ mark, name string }{
 	{".azure-dns.", "Azure DNS"},
 	{".googledomains.com", "Google Cloud DNS"},
 	{".ultradns.", "UltraDNS"},
+	{".markmonitor.", "MarkMonitor"},
 	{".domaincontrol.com", "GoDaddy"},
 }
 

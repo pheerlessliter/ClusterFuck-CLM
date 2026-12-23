@@ -93,7 +93,7 @@ and `data`, which holds the master key.
 | Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
 | Certificate Transparency | Every public certificate that any CA issued for the domains you list, even if nobody told you about it |
 | Amazon Route 53 | Which DNS zones it hosts, in one account or a whole organization |
-| Cloudflare DNS, IBM NS1 Connect | Which DNS zones it hosts |
+| Cloudflare DNS, IBM NS1 Connect, MarkMonitor DNS | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. The form lists the
 permissions that each one needs, and sets how often it syncs: anything from every 5
@@ -193,12 +193,24 @@ old one is still in use needs you, unless hosting is on there.
 The Domains page shows where the DNS records of each domain live. The provider
 comes from the domain's public nameservers, so it needs no integration, but the
 server must be able to look up public names. If its own DNS server cannot, or
-gives internal answers, set `CLM_DNS_SERVER`. Connecting Route 53, NS1 or Cloudflare DNS adds the account
+gives internal answers, set `CLM_DNS_SERVER`. Connecting Route 53, NS1, Cloudflare DNS or MarkMonitor adds the account
 that hosts the zone. When several have a zone of the same name, it shows the one
 whose nameservers are really in use.
 
+**DNS zones**, on the same page, lists every zone in those systems and compares it with the public
+DNS after each sync. *Undelegated* means that no nameservers are set for the name, so nobody
+reaches the zone. *Hosted elsewhere* means that the name has nameservers of another system or
+account, so this copy is not used. Private Route 53 zones and partial Cloudflare zones are left out.
+
 For NS1, create an API key that can only view zones, unless you want it to write
 validation records too.
+
+For MarkMonitor, ask your account representative there for an API key, and enter it with the
+username and password of a user who can only read. Its zones are only read, so a validation
+record there is added by hand. This was made from MarkMonitor's API guide, which does not show
+what the answers look like, and has not been tried with a real account yet. If MarkMonitor does
+not say which nameservers a zone has, only names under `markmonitor.*` count as its own, so a
+zone with nameservers under your own name can show as hosted elsewhere.
 
 For Akamai, create an API client with access to CPS, and give the
 contract IDs to watch. Akamai allows 35 CPS requests a minute per account, so

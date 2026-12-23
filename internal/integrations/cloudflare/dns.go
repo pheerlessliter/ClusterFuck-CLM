@@ -50,7 +50,7 @@ func (d DNS) Zones(ctx context.Context) ([]integrations.Zone, error) {
 	}
 	var out []integrations.Zone
 	for _, z := range zones {
-		if z.Status != "active" || z.Type == "partial" { // its records are not in use
+		if z.Type == "partial" { // its records are not in use
 			continue
 		}
 		out = append(out, integrations.Zone{

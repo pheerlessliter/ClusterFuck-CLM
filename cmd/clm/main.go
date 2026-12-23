@@ -32,6 +32,7 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/digicert"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/google"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/hydrantid"
+	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/markmonitor"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/netlify"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/ns1"
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/paloalto"
@@ -186,7 +187,7 @@ func run() error {
 func allKinds(scanner *scan.Scanner) []integrations.Kind {
 	return append([]integrations.Kind{
 		hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots),
-		aws.DNSKind, cloudflare.DNSKind, ns1.Kind,
+		aws.DNSKind, cloudflare.DNSKind, ns1.Kind, markmonitor.Kind,
 		akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots),
 		aws.Kind, google.Kind, tencent.Kind,
 		ctlogs.Kind,

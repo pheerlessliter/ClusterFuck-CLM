@@ -117,6 +117,9 @@ type Zone struct {
 	Place      string // where in the system, if it has more than one place
 	// Nameservers tell the zone in use from others with the same name.
 	Nameservers []string
+	// Provider is who runs its nameservers, by the name that dnshost.Provider
+	// uses. It is for a system that may not list them.
+	Provider string
 }
 
 type ZoneLister interface {

@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useState } from "react";
-import { useSearchParams } from "react-router";
+import { NavLink, useSearchParams } from "react-router";
 import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, every, formatDate, fromNow, intervals, Pager, SearchBox } from "./ui";
@@ -10,7 +10,7 @@ type Kind = Schemas["IntegrationKind"];
 
 const refresh = () =>
   Promise.all(
-    ["integrations", "certificates", "deployments", "domains"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })),
+    ["integrations", "certificates", "deployments", "domains", "zones"].map((k) => queryClient.invalidateQueries({ queryKey: [k] })),
   );
 
 const useIntegrations = () =>
@@ -341,6 +341,7 @@ export function Domains() {
       <div className="title">
         <h1>Domains</h1>
       </div>
+      <DomainTabs />
       <div className="filters">
         <SearchBox
           label="Search domains"
@@ -404,6 +405,112 @@ export function Domains() {
                 <td data-label="For">
                   {d.integration}
                   {d.method && <small>{d.method}</small>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {list.data && <Pager offset={offset} limit={limit} total={list.data.total} onChange={setOffset} />}
+    </main>
+  );
+}
+
+function DomainTabs() {
+  return (
+    <nav className="tabs" aria-label="Domains">
+      <NavLink to="/domains" end>
+        Validations
+      </NavLink>
+      <NavLink to="/domains/zones">DNS zones</NavLink>
+    </nav>
+  );
+}
+
+type ZoneStatus = Schemas["ZoneStatus"];
+const zoneStatus: Record<ZoneStatus, { label: string; color: string }> = {
+  undelegated: { label: "Undelegated", color: "expiring" },
+  elsewhere: { label: "Hosted elsewhere", color: "expiring" },
+  in_use: { label: "In use", color: "valid" },
+  unknown: { label: "Not known yet", color: "" },
+};
+
+/** Every zone in the connected DNS platforms, and whether the world uses it. */
+export function Zones() {
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState<ZoneStatus | "">("");
+  const [offset, setOffset] = useState(0);
+  const query = { q: q || undefined, status: status || undefined, limit, offset };
+  const list = useQuery({
+    queryKey: ["zones", query],
+    queryFn: () => call(api.GET("/zones", { params: { query } })),
+    placeholderData: keepPreviousData,
+  });
+  return (
+    <main>
+      <div className="title">
+        <h1>Domains</h1>
+      </div>
+      <DomainTabs />
+      <div className="filters">
+        <SearchBox
+          label="Search zones"
+          placeholder="Search zone, integration, account or DNS provider"
+          value={q}
+          onChange={(text) => {
+            setQ(text);
+            setOffset(0);
+          }}
+        />
+        <select
+          aria-label="Status"
+          value={status}
+          onChange={(e) => {
+            setStatus(e.target.value as ZoneStatus | "");
+            setOffset(0);
+          }}
+        >
+          <option value="">Any status</option>
+          {Object.entries(zoneStatus).map(([k, { label }]) => (
+            <option key={k} value={k}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <ErrorNote error={list.error} />
+      {list.data?.items.length === 0 && (
+        <p className="empty">
+          {q || status ? "No zones match." : "No zones yet. They come from DNS platforms, such as Route 53, NS1 or MarkMonitor."}
+        </p>
+      )}
+      {!!list.data?.items.length && (
+        <table>
+          <thead>
+            <tr>
+              <th>Zone</th>
+              <th>Held in</th>
+              <th>Status</th>
+              <th>Public nameservers</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.data.items.map((z) => (
+              <tr key={z.id}>
+                <td data-label="Zone">
+                  <strong>{z.name}</strong>
+                </td>
+                <td data-label="Held in">
+                  {z.integration}
+                  {z.place && <small>{z.place}</small>}
+                </td>
+                <td data-label="Status">
+                  <span className={`status ${zoneStatus[z.status].color}`}>{zoneStatus[z.status].label}</span>
+                  {z.public && <small>Checked {fromNow(z.public.checkedAt)}</small>}
+                </td>
+                <td data-label="Nameservers">
+                  {z.public?.provider || <span className="muted">{z.public ? "None" : "Not known"}</span>}
+                  {z.public?.nameservers.map((ns) => <small key={ns}>{ns}</small>)}
                 </td>
               </tr>
             ))}
