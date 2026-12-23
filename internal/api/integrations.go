@@ -20,7 +20,7 @@ import (
 func (s *Server) ListIntegrationKinds(context.Context, ListIntegrationKindsRequestObject) (ListIntegrationKindsResponseObject, error) {
 	out := ListIntegrationKinds200JSONResponse{}
 	for _, k := range s.Kinds {
-		kind := IntegrationKind{Id: k.ID, Name: k.Name, Description: k.Description, Alerts: k.Alerts, DefaultSyncMinutes: int(math.Ceil(worker.DefaultSync(k, s.Sync).Minutes())), Fields: []IntegrationField{}, Permissions: []IntegrationPermission{}}
+		kind := IntegrationKind{Id: k.ID, Name: k.Name, Category: IntegrationKindCategory(k.Category), Description: k.Description, Alerts: k.Alerts, DefaultSyncMinutes: int(math.Ceil(worker.DefaultSync(k, s.Sync).Minutes())), Fields: []IntegrationField{}, Permissions: []IntegrationPermission{}}
 		for _, p := range k.Permissions {
 			kind.Permissions = append(kind.Permissions, IntegrationPermission{Name: p.Name, Why: p.Why, When: p.When})
 		}

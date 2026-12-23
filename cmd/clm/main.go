@@ -103,8 +103,7 @@ func run() error {
 			return err
 		}
 	}
-	kinds := []integrations.Kind{hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots), aws.Kind, google.Kind, akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots), tencent.Kind, ns1.Kind, cloudflare.DNSKind, ctlogs.Kind}
-	kinds = append(kinds, webhook.Kinds(scanner.Control, scanner.AllowLocal)...)
+	kinds := allKinds(scanner)
 
 	resolver, dnsServers := net.DefaultResolver, dnshost.SystemServers()
 	if server := os.Getenv("CLM_DNS_SERVER"); server != "" {
@@ -181,6 +180,17 @@ func run() error {
 		return nil
 	}
 	return err
+}
+
+// allKinds are the systems that can be connected, in the order that people see.
+func allKinds(scanner *scan.Scanner) []integrations.Kind {
+	return append([]integrations.Kind{
+		hydrantid.Kind, digicert.Kind, acme.Kind(scanner.Control, scanner.Roots),
+		aws.DNSKind, cloudflare.DNSKind, ns1.Kind,
+		akamai.Kind, cloudflare.Kind, netlify.Kind, paloalto.Kind(scanner.Control, scanner.Roots),
+		aws.Kind, google.Kind, tencent.Kind,
+		ctlogs.Kind,
+	}, webhook.Kinds(scanner.Control, scanner.AllowLocal)...)
 }
 
 // singleSignOn returns nil if it is not set up.

@@ -1,6 +1,6 @@
-// Package aws reads AWS Certificate Manager (ACM), for one account, for a list
-// of accounts, or for a whole organization. It only reads, except that it can
-// write validation records in Route 53.
+// Package aws reads AWS Certificate Manager (ACM) and Route 53, for one
+// account, for a list of accounts, or for a whole organization. It only reads,
+// except that it can write validation records in Route 53.
 // API reference: https://docs.aws.amazon.com/acm/latest/APIReference/
 package aws
 
@@ -41,9 +41,19 @@ const (
 	readZones = "Read them from Route 53"
 )
 
+// The fields that say which accounts to read, and as whom.
+var (
+	accountsField   = integrations.Field{Name: "accounts", Label: "Account IDs", Optional: true, Help: "Separated by commas. Leave blank for the account that the credentials belong to, or for the whole organization."}
+	roleField       = integrations.Field{Name: "role", Label: "Role name", Optional: true, Help: "The role to use in every other account, such as clm-read. It must exist in each one and trust the credentials below."}
+	externalIDField = integrations.Field{Name: "external_id", Label: "External ID", Optional: true, Help: "Only if the role asks for one."}
+	keyIDField      = integrations.Field{Name: "access_key_id", Label: "Access key ID", Optional: true, Help: "Leave both key fields blank to use the IAM role that this server runs with, which is safer."}
+	secretKeyField  = integrations.Field{Name: "secret_access_key", Label: "Secret access key", Optional: true, Secret: true}
+)
+
 var Kind = integrations.Kind{
 	ID:          "aws",
 	Name:        "AWS Certificate Manager",
+	Category:    integrations.CategoryCloud,
 	CA:          func(map[string]string) string { return "Amazon" },
 	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS, except validation records in Route 53 once you turn that on.",
 	Permissions: []integrations.Permission{
@@ -57,13 +67,10 @@ var Kind = integrations.Kind{
 	Fields: []integrations.Field{
 		{Name: "scope", Label: "What to read", Options: []string{listed, organization, inventory}, Help: "The ACM inventory needs a paid ACM plan (Essentials or Pro) and no role in each account, but does not share the certificates themselves."},
 		{Name: "regions", Label: "Regions", Help: "Separated by commas, such as us-east-1, eu-west-1. CloudFront uses us-east-1. For the ACM inventory, enter only its home Region."},
-		{Name: "dns", Label: "DNS zones", Options: []string{readZones, "Leave out"}, Help: "Shows which account holds the DNS records of each domain. The ACM inventory does not include this."},
+		{Name: "dns", Label: "DNS zones", Options: []string{readZones, "Leave out"}, Help: "Shows which account holds the DNS records of each domain. The ACM inventory does not include this. Leave them out if you connect Amazon Route 53 by itself."},
 		integrations.WritingField,
-		{Name: "accounts", Label: "Account IDs", Optional: true, Help: "Separated by commas. Leave blank for the account that the credentials belong to, or for the whole organization."},
-		{Name: "role", Label: "Role name", Optional: true, Help: "The role to use in every other account, such as clm-read. It must exist in each one and trust the credentials below."},
-		{Name: "external_id", Label: "External ID", Optional: true, Help: "Only if the role asks for one."},
-		{Name: "access_key_id", Label: "Access key ID", Optional: true, Help: "Leave both key fields blank to use the IAM role that this server runs with, which is safer."},
-		{Name: "secret_access_key", Label: "Secret access key", Optional: true, Secret: true},
+		accountsField,
+		roleField, externalIDField, keyIDField, secretKeyField,
 	},
 	Connect: func(s map[string]string) (any, error) {
 		c, err := New(s)

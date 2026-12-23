@@ -53,6 +53,7 @@ func Kind(control func(network, address string, c syscall.RawConn) error, roots 
 	return integrations.Kind{
 		ID:          "acme",
 		Name:        "Let's Encrypt and other ACME CAs",
+		Category:    integrations.CategoryCA,
 		Description: "Requests and renews certificates. It proves that a domain is yours with a DNS record, which it can write itself in Route 53, NS1 and Cloudflare zones that are connected here.",
 		Fields: []integrations.Field{
 			{Name: "ca", Label: "CA", Options: []string{staging, production, custom}, Help: "Browsers do not trust the certificates from staging."},

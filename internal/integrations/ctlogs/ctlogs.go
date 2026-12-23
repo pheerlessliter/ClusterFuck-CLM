@@ -26,6 +26,7 @@ import (
 var Kind = integrations.Kind{
 	ID:          "ctlogs",
 	Name:        "Certificate Transparency",
+	Category:    integrations.CategoryMonitoring,
 	Description: "Finds every public certificate that any CA issued for your domains, from the public logs. It searches them with Cert Spotter by SSLMate, which gets to see the domains you list.",
 	Permissions: []integrations.Permission{
 		{Name: "None", Why: "The logs are public, so this works without an account."},

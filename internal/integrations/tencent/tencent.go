@@ -30,6 +30,7 @@ const (
 var Kind = integrations.Kind{
 	ID:          "tencent",
 	Name:        "Tencent Cloud SSL Certificates",
+	Category:    integrations.CategoryCloud,
 	Description: "Reads the certificates in one Tencent Cloud account, what uses them, such as CDN, EdgeOne or a load balancer, and renewals that are stuck. It never asks for private keys, and changes nothing in Tencent Cloud.",
 	Permissions: []integrations.Permission{
 		{Name: "ssl:DescribeCertificates", Why: "Lists the certificates and their renewals. Prefer this to the preset QcloudSSLReadOnlyAccess, which also covers the call that can return private keys."},

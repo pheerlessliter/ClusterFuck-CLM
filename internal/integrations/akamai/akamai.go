@@ -26,6 +26,7 @@ import (
 var Kind = integrations.Kind{
 	ID:          "akamai",
 	Name:        "Akamai",
+	Category:    integrations.CategoryEdge,
 	Description: "Reads certificates on the production network and shows renewals that are stuck. Can also install renewed certificates from another CA.",
 	Permissions: []integrations.Permission{
 		{Name: "CPS: READ-ONLY", Why: "Reads certificates and the state of their renewals."},

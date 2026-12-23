@@ -26,6 +26,7 @@ var servers = map[string]string{
 var Kind = integrations.Kind{
 	ID:          "hydrantid",
 	Name:        "HydrantID",
+	Category:    integrations.CategoryCA,
 	CA:          func(map[string]string) string { return "IdenTrust" },
 	Description: "Reads issued certificates, revocations and domain validation dates. Can also request and renew certificates.",
 	Permissions: []integrations.Permission{

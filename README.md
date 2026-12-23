@@ -92,7 +92,8 @@ and `data`, which holds the master key.
 | Netlify | The same for sites with a custom domain |
 | Palo Alto Networks | Certificates on a firewall or in the templates of a Panorama, and what uses them, such as a GlobalProtect portal or a decryption rule |
 | Certificate Transparency | Every public certificate that any CA issued for the domains you list, even if nobody told you about it |
-| IBM NS1 Connect, Cloudflare DNS | Which DNS zones it hosts |
+| Amazon Route 53 | Which DNS zones it hosts, in one account or a whole organization |
+| Cloudflare DNS, IBM NS1 Connect | Which DNS zones it hosts |
 
 An admin connects a system on the Integrations page. The form lists the
 permissions that each one needs, and sets how often it syncs: anything from every 5
@@ -146,6 +147,15 @@ accounts cannot be read, the integration says which and why, and keeps what it
 last saw there. Certificates that AWS stores but nothing uses are shown, but
 never count as a problem.
 
+Route 53 can be connected in two ways. AWS Certificate Manager reads the zones of its
+accounts along with the certificates. Connect Amazon Route 53 by itself if the zones are in
+other accounts, if the credentials for DNS should not see certificates or the other way
+around, or if you read the ACM inventory, which has no zones. It takes one account, a list,
+or the whole organization through a role, and needs only the `route53:` permissions above,
+with `sts:AssumeRole` and `organizations:ListAccounts` as described there. A zone that both
+read shows once. To stop one of them from reading it, set DNS zones to Leave out in AWS
+Certificate Manager.
+
 For Google Cloud, create a service account and give it the roles Certificate Manager Viewer
 (`roles/certificatemanager.viewer`) and Compute Network Viewer (`roles/compute.networkViewer`).
 Neither can change anything or read a private key. For a narrower custom role, the form lists
@@ -183,7 +193,7 @@ old one is still in use needs you, unless hosting is on there.
 The Domains page shows where the DNS records of each domain live. The provider
 comes from the domain's public nameservers, so it needs no integration, but the
 server must be able to look up public names. If its own DNS server cannot, or
-gives internal answers, set `CLM_DNS_SERVER`. Connecting AWS, NS1 or Cloudflare DNS adds the account
+gives internal answers, set `CLM_DNS_SERVER`. Connecting Route 53, NS1 or Cloudflare DNS adds the account
 that hosts the zone. When several have a zone of the same name, it shows the one
 whose nameservers are really in use.
 

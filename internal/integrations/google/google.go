@@ -31,6 +31,7 @@ import (
 var Kind = integrations.Kind{
 	ID:          "google",
 	Name:        "Google Cloud",
+	Category:    integrations.CategoryCloud,
 	Description: "Reads the certificates in Certificate Manager and the SSL certificates of Compute Engine, which load balancers use them, and renewals that are stuck. Covers one project or a whole organization. It changes nothing in Google Cloud.",
 	Permissions: []integrations.Permission{
 		{Name: "certificatemanager.certs.list, certificatemanager.certmaps.list", Why: "Reads the certificates in Certificate Manager and what uses them. The role Certificate Manager Viewer has both."},

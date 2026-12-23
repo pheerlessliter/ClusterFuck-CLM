@@ -50,7 +50,7 @@ func Kinds(control func(network, address string, c syscall.RawConn) error, allow
 	}
 	return []integrations.Kind{
 		{
-			ID: "slack", Name: "Slack", Alerts: true,
+			ID: "slack", Name: "Slack", Category: integrations.CategoryAlerts, Alerts: true,
 			Description: "Posts to a channel when a certificate, renewal, domain or hostname needs attention, and when it is fixed.",
 			Fields: []integrations.Field{
 				{Name: "url", Label: "Webhook URL", Secret: true, Help: "From an incoming webhook in Slack. It decides which channel gets the alerts."},
@@ -58,7 +58,7 @@ func Kinds(control func(network, address string, c syscall.RawConn) error, allow
 			Connect: connect("Slack", true, slackBody),
 		},
 		{
-			ID: "webhook", Name: "Webhook", Alerts: true,
+			ID: "webhook", Name: "Webhook", Category: integrations.CategoryAlerts, Alerts: true,
 			Description: "Sends the same alerts as JSON to any address, for other chat, paging and automation tools.",
 			Fields: []integrations.Field{
 				{Name: "url", Label: "Address", Secret: true, Help: "It must start with https:// and accept a POST request."},

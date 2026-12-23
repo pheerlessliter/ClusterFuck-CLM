@@ -16,6 +16,7 @@ import (
 var Kind = integrations.Kind{
 	ID:          "ns1",
 	Name:        "IBM NS1 Connect",
+	Category:    integrations.CategoryDNS,
 	Description: "Reads which DNS zones the account hosts, so that each domain shows where its records live. It can prove to a CA that a domain is yours, once you turn that on.",
 	Permissions: []integrations.Permission{
 		{Name: "View zones", Why: "Lists the zones that the account hosts."},
