@@ -168,6 +168,11 @@ func TestReplacements(t *testing.T) {
 		t.Fatalf("got %+v", single)
 	}
 
+	// One that is still on its way to failing would miss the retry.
+	until("nothing in progress", func() bool {
+		mia.want(200, "GET", path, nil, &p)
+		return p.Counts.Working == 0
+	})
 	f.fake.set(func() { broken = false })
 	peak = 0
 	mia.want(200, "POST", path+"/control", obj{"action": "retry"}, nil)
