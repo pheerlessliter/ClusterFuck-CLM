@@ -2384,9 +2384,15 @@ components:
         name: { type: string, example: "Zone: SSL and Certificates: Read", description: "What the system itself calls it" }
         why: { type: string }
         when: { type: string, example: you turn on requests, description: "If not empty, it is only needed when this is so" }
+    IntegrationAPI:
+      type: object
+      required: [name, version]
+      properties:
+        name: { type: string, example: Certificate Manager }
+        version: { type: string, example: v1, description: "As its owner writes it, so it can also be a date" }
     IntegrationKind:
       type: object
-      required: [id, name, category, description, alerts, defaultSyncMinutes, permissions, fields]
+      required: [id, name, category, description, alerts, defaultSyncMinutes, permissions, apis, fields]
       properties:
         id: { type: string }
         name: { type: string }
@@ -2398,6 +2404,7 @@ components:
         alerts: { type: boolean, description: "True if it sends alerts, instead of bringing anything in" }
         defaultSyncMinutes: { type: integer, description: Minutes between syncs of an integration that has no `syncMinutes` }
         permissions: { type: array, items: { $ref: "#/components/schemas/IntegrationPermission" }, description: "What the credentials must be allowed to do" }
+        apis: { type: array, items: { $ref: "#/components/schemas/IntegrationAPI" }, description: "The APIs of the system that this server calls, and in which version. Empty if the system gives them none" }
         fields: { type: array, items: { $ref: "#/components/schemas/IntegrationField" } }
     Integration:
       type: object

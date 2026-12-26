@@ -21,9 +21,11 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const version = "v2"
+
 var servers = map[string]string{
-	"United States": "https://www.digicert.com/services/v2",
-	"Europe":        "https://certcentral.digicert.eu/services/v2",
+	"United States": "https://www.digicert.com/services/" + version,
+	"Europe":        "https://certcentral.digicert.eu/services/" + version,
 }
 
 const skipApproval = "Skip it, because requests are approved here"
@@ -32,6 +34,7 @@ var Kind = integrations.Kind{
 	ID:          "digicert",
 	Name:        "DigiCert",
 	Category:    integrations.CategoryCA,
+	APIs:        []integrations.API{{Name: "CertCentral Services", Version: version}},
 	CA:          func(map[string]string) string { return "DigiCert" },
 	Description: "Reads issued certificates, revocations and domain validation dates from CertCentral. Can also request and renew certificates.",
 	Permissions: []integrations.Permission{

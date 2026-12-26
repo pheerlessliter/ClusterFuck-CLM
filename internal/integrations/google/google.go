@@ -28,10 +28,17 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const (
+	managerVersion   = "v1"
+	computeVersion   = "v1"
+	resourcesVersion = "v3"
+)
+
 var Kind = integrations.Kind{
 	ID:          "google",
 	Name:        "Google Cloud",
 	Category:    integrations.CategoryCloud,
+	APIs:        []integrations.API{{Name: "Certificate Manager", Version: managerVersion}, {Name: "Compute Engine", Version: computeVersion}, {Name: "Resource Manager", Version: resourcesVersion}},
 	Description: "Reads the certificates in Certificate Manager and the SSL certificates of Compute Engine, which load balancers use them, and renewals that are stuck. Covers one project or a whole organization. It changes nothing in Google Cloud.",
 	Permissions: []integrations.Permission{
 		{Name: "certificatemanager.certs.list, certificatemanager.certmaps.list", Why: "Reads the certificates in Certificate Manager and what uses them. The role Certificate Manager Viewer has both."},
@@ -74,9 +81,9 @@ func New(s map[string]string) (*Client, error) {
 	c := &Client{
 		now: time.Now, every: 250 * time.Millisecond,
 		tokenURL:     googleauth.Endpoint.TokenURL,
-		resourcesURL: "https://cloudresourcemanager.googleapis.com/v3",
-		managerURL:   "https://certificatemanager.googleapis.com/v1",
-		computeURL:   "https://compute.googleapis.com/compute/v1",
+		resourcesURL: "https://cloudresourcemanager.googleapis.com/" + resourcesVersion,
+		managerURL:   "https://certificatemanager.googleapis.com/" + managerVersion,
+		computeURL:   "https://compute.googleapis.com/compute/" + computeVersion,
 	}
 	c.projects = strings.FieldsFunc(s["projects"], func(r rune) bool { return strings.ContainsRune(", \n\t", r) })
 	slices.Sort(c.projects)

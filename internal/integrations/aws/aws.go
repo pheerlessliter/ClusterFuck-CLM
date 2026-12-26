@@ -26,6 +26,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/acm/types"
 	"github.com/aws/aws-sdk-go-v2/service/organizations"
 	orgtypes "github.com/aws/aws-sdk-go-v2/service/organizations/types"
+	"github.com/aws/aws-sdk-go-v2/service/route53"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 	"github.com/aws/smithy-go"
 	"golang.org/x/sync/errgroup"
@@ -51,9 +52,13 @@ var (
 )
 
 var Kind = integrations.Kind{
-	ID:          "aws",
-	Name:        "AWS Certificate Manager",
-	Category:    integrations.CategoryCloud,
+	ID:       "aws",
+	Name:     "AWS Certificate Manager",
+	Category: integrations.CategoryCloud,
+	APIs: []integrations.API{
+		{Name: "ACM", Version: acm.ServiceAPIVersion}, {Name: "Route 53", Version: route53.ServiceAPIVersion},
+		{Name: "Organizations", Version: organizations.ServiceAPIVersion}, {Name: "STS", Version: sts.ServiceAPIVersion},
+	},
 	CA:          func(map[string]string) string { return "Amazon" },
 	Description: "Reads the certificates in ACM, what uses them, renewals that are stuck, and which account hosts each DNS zone. Covers one account or a whole organization. It changes nothing in AWS, except validation records in Route 53 once you turn that on.",
 	Permissions: []integrations.Permission{

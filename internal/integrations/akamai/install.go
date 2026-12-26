@@ -45,7 +45,7 @@ func (c installer) Installation(ctx context.Context, place string) (out integrat
 		return out, err
 	}
 	var e enrollment
-	if err := c.get(ctx, at, "enrollment.v11", &e); err != nil {
+	if err := c.get(ctx, at, "enrollment."+enrollmentFormat, &e); err != nil {
 		return out, err
 	}
 	if e.Authority != thirdParty {
@@ -162,15 +162,15 @@ func (c installer) Start(ctx context.Context, place string) error {
 	}
 	// Kept as it came, so that nothing is lost that is not known here.
 	var e map[string]json.RawMessage
-	if err := c.get(ctx, at, "enrollment.v11", &e); err != nil {
+	if err := c.get(ctx, at, "enrollment."+enrollmentFormat, &e); err != nil {
 		return err
 	}
 	for _, name := range readOnly {
 		delete(e, name)
 	}
 	// Someone else's change must not be cancelled by this.
-	return c.rest.ChangeAs(ctx, "PUT", "/cps/v2"+at+"?allow-cancel-pending-changes=false&force-renewal=true",
-		rest.Format{Content: mediaType + "enrollment.v11+json", Accept: mediaType + "enrollment-status.v1+json"}, e, nil)
+	return c.rest.ChangeAs(ctx, "PUT", base+at+"?allow-cancel-pending-changes=false&force-renewal=true",
+		rest.Format{Content: mediaType + "enrollment." + enrollmentFormat + "+json", Accept: mediaType + "enrollment-status.v1+json"}, e, nil)
 }
 
 func (c installer) Upload(ctx context.Context, place, id, certificate, chain string) error {
@@ -217,7 +217,7 @@ func (c installer) input(ctx context.Context, place, id, name, content string, b
 	if err != nil {
 		return err
 	}
-	return c.rest.ChangeAs(ctx, "POST", "/cps/v2"+at+"/changes/"+id+"/input/update/"+name,
+	return c.rest.ChangeAs(ctx, "POST", base+at+"/changes/"+id+"/input/update/"+name,
 		rest.Format{Content: mediaType + content + "+json", Accept: mediaType + "change-id.v1+json"}, body, nil)
 }
 

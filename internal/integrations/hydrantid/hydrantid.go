@@ -18,15 +18,18 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const version = "v2"
+
 var servers = map[string]string{
-	"production": "https://acm.hydrantid.com/api/v2",
-	"staging":    "https://acm-stage.hydrantid.com/api/v2",
+	"production": "https://acm.hydrantid.com/api/" + version,
+	"staging":    "https://acm-stage.hydrantid.com/api/" + version,
 }
 
 var Kind = integrations.Kind{
 	ID:          "hydrantid",
 	Name:        "HydrantID",
 	Category:    integrations.CategoryCA,
+	APIs:        []integrations.API{{Name: "HydrantID ACM", Version: version}},
 	CA:          func(map[string]string) string { return "IdenTrust" },
 	Description: "Reads issued certificates, revocations and domain validation dates. Can also request and renew certificates.",
 	Permissions: []integrations.Permission{

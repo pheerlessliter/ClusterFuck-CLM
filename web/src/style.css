@@ -69,6 +69,7 @@ fieldset { border: 1px solid var(--line); border-radius: 7px; padding: 8px 12px;
 .kinds + .kinds { margin-top: 36px; }
 .kinds h3 { margin: 0; font-size: 17px; }
 .kinds .rows { margin-top: 10px; }
+.apis { margin-left: 6px; font-weight: 400; font-size: 13px; color: var(--muted); }
 .back { display: inline-block; margin-bottom: 12px; color: var(--muted); }
 
 .views { display: flex; border-block: 1px solid var(--line); margin-bottom: 20px; overflow-x: auto; }

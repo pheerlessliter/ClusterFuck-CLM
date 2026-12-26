@@ -13,10 +13,13 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const version = "v1"
+
 var Kind = integrations.Kind{
 	ID:          "ns1",
 	Name:        "IBM NS1 Connect",
 	Category:    integrations.CategoryDNS,
+	APIs:        []integrations.API{{Name: "NS1", Version: version}},
 	Description: "Reads which DNS zones the account hosts, so that each domain shows where its records live. It can prove to a CA that a domain is yours, once you turn that on.",
 	Permissions: []integrations.Permission{
 		{Name: "View zones", Why: "Lists the zones that the account hosts."},
@@ -27,7 +30,7 @@ var Kind = integrations.Kind{
 		integrations.WritingField,
 	},
 	Connect: func(s map[string]string) (any, error) {
-		c := New("https://api.nsone.net/v1", s["api_key"])
+		c := New("https://api.nsone.net/"+version, s["api_key"])
 		if s[integrations.WritingSetting] == integrations.WritingOn {
 			return Writer{c}, nil
 		}

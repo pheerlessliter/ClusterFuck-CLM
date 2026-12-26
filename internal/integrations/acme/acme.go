@@ -51,9 +51,11 @@ func Kind(control func(network, address string, c syscall.RawConn) error, roots 
 	transport.TLSClientConfig = &tls.Config{RootCAs: roots}
 	client := &http.Client{Transport: transport, Timeout: 30 * time.Second}
 	return integrations.Kind{
-		ID:          "acme",
-		Name:        "Let's Encrypt and other ACME CAs",
-		Category:    integrations.CategoryCA,
+		ID:       "acme",
+		Name:     "Let's Encrypt and other ACME CAs",
+		Category: integrations.CategoryCA,
+		// The only one that the acme package speaks, whichever CA it is.
+		APIs:        []integrations.API{{Name: "ACME", Version: "v2 (RFC 8555)"}},
 		Description: "Requests and renews certificates. It proves that a domain is yours with a DNS record, which it can write itself in Route 53, NS1 and Cloudflare zones that are connected here.",
 		Fields: []integrations.Field{
 			{Name: "ca", Label: "CA", Options: []string{staging, production, custom}, Help: "Browsers do not trust the certificates from staging."},

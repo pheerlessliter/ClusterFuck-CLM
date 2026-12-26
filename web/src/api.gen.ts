@@ -2086,6 +2086,15 @@ export interface components {
              */
             when: string;
         };
+        IntegrationAPI: {
+            /** @example Certificate Manager */
+            name: string;
+            /**
+             * @description As its owner writes it, so it can also be a date
+             * @example v1
+             */
+            version: string;
+        };
         IntegrationKind: {
             id: string;
             name: string;
@@ -2101,6 +2110,8 @@ export interface components {
             defaultSyncMinutes: number;
             /** @description What the credentials must be allowed to do */
             permissions: components["schemas"]["IntegrationPermission"][];
+            /** @description The APIs of the system that this server calls, and in which version. Empty if the system gives them none */
+            apis: components["schemas"]["IntegrationAPI"][];
             fields: components["schemas"]["IntegrationField"][];
         };
         Integration: {

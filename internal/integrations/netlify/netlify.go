@@ -17,10 +17,13 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const version = "v1"
+
 var Kind = integrations.Kind{
 	ID:          "netlify",
 	Name:        "Netlify",
 	Category:    integrations.CategoryEdge,
+	APIs:        []integrations.API{{Name: "Netlify", Version: version}},
 	Description: "Reads the certificates of sites with a custom domain and shows renewals that are late. It changes nothing in Netlify.",
 	Permissions: []integrations.Permission{
 		{Name: "Access to the team that owns the sites", Why: "Reads sites and their certificates. Netlify has no read-only tokens, so use a user with as little access as possible."},
@@ -28,7 +31,9 @@ var Kind = integrations.Kind{
 	Fields: []integrations.Field{
 		{Name: "token", Label: "Personal access token", Secret: true, Help: "Netlify has no read-only tokens. This one can do whatever its user can, so use a user with as little access as possible, and allow access to your SAML team if you have one."},
 	},
-	Connect: func(s map[string]string) (any, error) { return New("https://api.netlify.com/api/v1", s["token"]), nil },
+	Connect: func(s map[string]string) (any, error) {
+		return New("https://api.netlify.com/api/"+version, s["token"]), nil
+	},
 }
 
 // late is how close to its end an automatic certificate must be before its
