@@ -14,8 +14,9 @@ import (
 )
 
 func TestDeployments(t *testing.T) {
+	now := time.Now() // once, or a new second in between makes them differ
 	in := func(days int) string {
-		return time.Now().Add(time.Duration(days)*24*time.Hour + time.Hour).UTC().Format(time.RFC3339)
+		return now.Add(time.Duration(days)*24*time.Hour + time.Hour).UTC().Format(time.RFC3339)
 	}
 	pack := func(id, kind, status string, days, validity int, more string) string {
 		return fmt.Sprintf(`{"id":%q,"type":%q,"status":%q,"hosts":["%s.example","*.a.example"],"validity_days":%d,
