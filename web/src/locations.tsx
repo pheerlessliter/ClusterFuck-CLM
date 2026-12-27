@@ -211,7 +211,7 @@ export function Platforms() {
 
 export function Scanned() {
   const [params] = useSearchParams();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(params.get("q") ?? "");
   const [scannerId, setScannerId] = useState(params.get("scanner") ?? "");
   const [offset, setOffset] = useState(0);
   const scanners = useScanners();

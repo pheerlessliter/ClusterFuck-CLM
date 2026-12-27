@@ -1858,6 +1858,10 @@ export interface components {
             scanner: string | null;
             /** @description What the DNS of the scanner's network calls that address. Can be empty */
             dnsName: string;
+            /** @description Where on the platform the deployment is, such as an account. Empty for other locations */
+            place: string;
+            /** @description What is wrong at the location now, such as a failed check or a stuck renewal. Null if nothing is, or if it is not seen there now */
+            problem: string | null;
             /** Format: date-time */
             firstSeen: string;
             /** Format: date-time */
@@ -1867,6 +1871,10 @@ export interface components {
             /** @description False if a platform only stores it and serves it nowhere */
             inUse: boolean;
         };
+        OlderSighting: {
+            certificate: components["schemas"]["LocationCertificate"];
+            sighting: components["schemas"]["Sighting"];
+        };
         CertificateDetail: {
             certificate: components["schemas"]["Certificate"];
             subject: string;
@@ -1874,7 +1882,17 @@ export interface components {
             pem: string;
             /** Format: date-time */
             revokedAt: string | null;
+            /** @description The request that it came from. Null if it was made elsewhere */
+            issuedHere: {
+                requester: string;
+                /** @description The CA integration that was asked. Null once it is removed */
+                integration: string | null;
+            } | null;
             sightings: components["schemas"]["Sighting"][];
+            /** @description The latest certificate that is meant to take its place, for exactly the same names and with the same kind of key. Null if this is the latest */
+            newer: components["schemas"]["LocationCertificate"] | null;
+            /** @description Where a certificate that this one is meant to replace is still served. Empty if this one is expired or revoked */
+            olderServed: components["schemas"]["OlderSighting"][];
             /** @description Other certificates for exactly the same names, in the order of a group */
             sameNames: components["schemas"]["Certificate"][];
             /** @description Whether you may change the owning team */

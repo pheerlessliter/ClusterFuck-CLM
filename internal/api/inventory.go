@@ -185,6 +185,62 @@ func (s *Server) GetCertificateSummary(ctx context.Context, r GetCertificateSumm
 	return GetCertificateSummary200JSONResponse(out), err
 }
 
+const (
+	sightingColumns = `s.source, s.location_id, l.host, l.port, COALESCE(l.dns_name, ''), n.name, s.deployment_id, d.name, i.name, COALESCE(d.place, ''),
+		CASE WHEN s.current AND COALESCE(d.in_use, true) THEN COALESCE(l.problem,
+			CASE WHEN d.renewal_state IN ('needs_action', 'failed') THEN COALESCE(NULLIF(d.renewal_detail, ''),
+				CASE d.renewal_state WHEN 'failed' THEN 'The renewal failed' ELSE 'The renewal waits for someone' END) END) END,
+		s.first_seen, s.last_seen, s.current, COALESCE(d.in_use, true)`
+	sightingTables = `
+		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN scanners n ON n.id = l.scanner_id LEFT JOIN integrations i ON i.id = s.integration_id
+			LEFT JOIN deployments d ON d.id = s.deployment_id`
+)
+
+// scanSighting reads the sightingColumns, and any others after them.
+func scanSighting(row pgx.CollectableRow, x *Sighting, more ...any) error {
+	var host *string
+	var port *int
+	err := row.Scan(append([]any{&x.Source, &x.LocationId, &host, &port, &x.DnsName, &x.Scanner, &x.DeploymentId, &x.Location, &x.Integration, &x.Place,
+		&x.Problem, &x.FirstSeen, &x.LastSeen, &x.Current, &x.InUse}, more...)...)
+	if host != nil {
+		where := net.JoinHostPort(*host, strconv.Itoa(*port))
+		x.Location = &where
+	}
+	return err
+}
+
+// succeeds is the condition for certificate n to be meant to replace o. An RSA
+// and an ECDSA certificate for the same names are often served side by side.
+const succeeds = `n.id <> o.id AND names_group(n.id, n.dns_names) = names_group(o.id, o.dns_names)
+	AND split_part(n.key_type, ' ', 1) = split_part(o.key_type, ' ', 1)
+	AND n.not_after >= o.not_after AND (n.not_after, COALESCE(n.not_before, '-infinity')) > (o.not_after, COALESCE(o.not_before, '-infinity'))
+	AND n.revoked_at IS NULL AND n.not_after > now()`
+
+// succession finds what replaces the certificate, and where it has not yet
+// replaced an older one.
+func (s *Server) succession(ctx context.Context, id uuid.UUID, out *CertificateDetail) error {
+	const certificate = `jsonb_build_object('id', c.id, 'name', c.name, 'notAfter', c.not_after, 'status', c.status)`
+	err := s.Store.QueryRow(ctx, `
+		SELECT `+certificate+` FROM certificates o JOIN certificates n ON `+succeeds+` JOIN certificate_inventory c ON c.id = n.id
+		WHERE o.id = $1 ORDER BY c.not_after DESC, c.not_before DESC NULLS LAST, c.id LIMIT 1`, id).Scan(&out.Newer)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	rows, err := s.Store.Query(ctx, `SELECT `+sightingColumns+`, `+certificate+sightingTables+`
+			JOIN certificate_inventory c ON c.id = s.certificate_id
+		WHERE s.certificate_id IN (SELECT o.id FROM certificates n JOIN certificates o ON `+succeeds+` WHERE n.id = $1)
+			AND s.current AND COALESCE(s.location_id, s.deployment_id) IS NOT NULL AND COALESCE(d.in_use, true)
+		ORDER BY c.not_after, s.last_seen DESC`, id)
+	if err != nil {
+		return err
+	}
+	older, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (x OlderSighting, err error) {
+		return x, scanSighting(row, &x.Sighting, &x.Certificate)
+	})
+	out.OlderServed = list(older)
+	return err
+}
+
 func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObject) (GetCertificateResponseObject, error) {
 	var out CertificateDetail
 	var ownerID *uuid.UUID
@@ -197,28 +253,29 @@ func (s *Server) GetCertificate(ctx context.Context, r GetCertificateRequestObje
 	setOwner(&out.Certificate, ownerID, ownerName)
 	out.CanSetOwner = identityFrom(ctx).canSetOwner(ownerID)
 
-	rows, err := s.Store.Query(ctx, `
-		SELECT s.source, s.location_id, l.host, l.port, COALESCE(l.dns_name, ''), n.name, s.deployment_id, d.name, i.name, s.first_seen, s.last_seen, s.current, COALESCE(d.in_use, true)
-		FROM sightings s LEFT JOIN locations l ON l.id = s.location_id LEFT JOIN scanners n ON n.id = l.scanner_id LEFT JOIN integrations i ON i.id = s.integration_id
-			LEFT JOIN deployments d ON d.id = s.deployment_id
+	rows, err := s.Store.Query(ctx, `SELECT `+sightingColumns+sightingTables+`
 		WHERE s.certificate_id = $1 ORDER BY s.current DESC, s.last_seen DESC`, r.Id)
 	if err != nil {
 		return nil, err
 	}
 	sightings, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (x Sighting, err error) {
-		var host *string
-		var port *int
-		err = row.Scan(&x.Source, &x.LocationId, &host, &port, &x.DnsName, &x.Scanner, &x.DeploymentId, &x.Location, &x.Integration, &x.FirstSeen, &x.LastSeen, &x.Current, &x.InUse)
-		if host != nil {
-			where := net.JoinHostPort(*host, strconv.Itoa(*port))
-			x.Location = &where
-		}
-		return x, err
+		return x, scanSighting(row, &x)
 	})
 	if err != nil {
 		return nil, err
 	}
 	out.Sightings = list(sightings)
+	if err := s.succession(ctx, r.Id, &out); err != nil {
+		return nil, err
+	}
+	err = s.Store.QueryRow(ctx, `
+		SELECT jsonb_build_object('requester', r.requester, 'integration', i.name)
+		FROM certificate_requests r JOIN managed_certificates m ON m.id = r.managed_id
+			LEFT JOIN integrations i ON i.id = CASE WHEN r.moves THEN r.integration_id ELSE m.integration_id END
+		WHERE r.certificate_id = $1 ORDER BY r.created_at LIMIT 1`, r.Id).Scan(&out.IssuedHere)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
 	rows, err = s.Store.Query(ctx, `SELECT `+certificateColumns+` FROM certificate_inventory
 		WHERE id <> $1 AND names_group(id, dns_names) = (SELECT names_group(id, dns_names) FROM certificates WHERE id = $1) ORDER BY `+groupOrder, r.Id)
 	if err != nil {
@@ -362,7 +419,7 @@ func (s *Server) ListDeployments(ctx context.Context, r ListDeploymentsRequestOb
 	if r.Params.Q != nil {
 		q = strings.ToLower(contains(*r.Params.Q))
 	}
-	const from = ` FROM deployment_inventory WHERE (name LIKE $1 OR lower(array_to_string(names, ' ')) LIKE $1 OR lower(integration_name) LIKE $1) AND ($2::boolean IS NULL OR problem = $2)`
+	const from = ` FROM deployment_inventory WHERE (lower(name) LIKE $1 OR lower(array_to_string(names, ' ')) LIKE $1 OR lower(integration_name) LIKE $1) AND ($2::boolean IS NULL OR problem = $2)`
 	var out DeploymentPage
 	if err := s.Store.QueryRow(ctx, `SELECT count(*)`+from, q, r.Params.Problem).Scan(&out.Total); err != nil {
 		return nil, err

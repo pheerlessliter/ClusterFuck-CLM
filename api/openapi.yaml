@@ -2172,7 +2172,7 @@ components:
         chain: { type: string, description: "PEM of what the CA sent along with it. Can be empty" }
     Sighting:
       type: object
-      required: [source, locationId, location, dnsName, scanner, deploymentId, integration, firstSeen, lastSeen, current, inUse]
+      required: [source, locationId, location, dnsName, scanner, deploymentId, integration, place, problem, firstSeen, lastSeen, current, inUse]
       properties:
         source: { type: string, enum: [scan, import, integration, log], description: "`log` is a public Certificate Transparency log. It shows that the certificate was issued, not that it is in use" }
         integration: { type: string, nullable: true, description: Name of the integration that reported it }
@@ -2181,20 +2181,44 @@ components:
         location: { type: string, nullable: true, example: "www.example.com:443", description: "The hostname that was checked, or the name of the deployment" }
         scanner: { type: string, nullable: true, description: Name of the scanner that found it. The location is then an address }
         dnsName: { type: string, description: "What the DNS of the scanner's network calls that address. Can be empty" }
+        place: { type: string, description: "Where on the platform the deployment is, such as an account. Empty for other locations" }
+        problem: { type: string, nullable: true, description: "What is wrong at the location now, such as a failed check or a stuck renewal. Null if nothing is, or if it is not seen there now" }
         firstSeen: { type: string, format: date-time }
         lastSeen: { type: string, format: date-time }
         current: { type: boolean, description: False once a later check no longer finds it there }
         inUse: { type: boolean, description: False if a platform only stores it and serves it nowhere }
+    OlderSighting:
+      type: object
+      required: [certificate, sighting]
+      properties:
+        certificate: { $ref: "#/components/schemas/LocationCertificate" }
+        sighting: { $ref: "#/components/schemas/Sighting" }
     CertificateDetail:
       type: object
-      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, sightings, sameNames, canSetOwner, renewal, findings]
+      required: [certificate, subject, signatureAlgorithm, pem, revokedAt, issuedHere, sightings, newer, olderServed, sameNames, canSetOwner, renewal, findings]
       properties:
         certificate: { $ref: "#/components/schemas/Certificate" }
         subject: { type: string }
         signatureAlgorithm: { type: string }
         pem: { type: string }
         revokedAt: { type: string, format: date-time, nullable: true }
+        issuedHere:
+          type: object
+          nullable: true
+          description: The request that it came from. Null if it was made elsewhere
+          required: [requester, integration]
+          properties:
+            requester: { type: string }
+            integration: { type: string, nullable: true, description: The CA integration that was asked. Null once it is removed }
         sightings: { type: array, items: { $ref: "#/components/schemas/Sighting" } }
+        newer:
+          nullable: true
+          description: The latest certificate that is meant to take its place, for exactly the same names and with the same kind of key. Null if this is the latest
+          allOf: [{ $ref: "#/components/schemas/LocationCertificate" }]
+        olderServed:
+          type: array
+          description: Where a certificate that this one is meant to replace is still served. Empty if this one is expired or revoked
+          items: { $ref: "#/components/schemas/OlderSighting" }
         sameNames: { type: array, items: { $ref: "#/components/schemas/Certificate" }, description: "Other certificates for exactly the same names, in the order of a group" }
         canSetOwner: { type: boolean, description: Whether you may change the owning team }
         renewal: { $ref: "#/components/schemas/CertificateRenewal" }

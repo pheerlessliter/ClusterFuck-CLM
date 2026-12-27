@@ -151,7 +151,8 @@ func TestRequests(t *testing.T) {
 	path := "/certificates/" + r.CertificateId.String()
 	var detail api.CertificateDetail
 	mia.want(200, "GET", path, nil, &detail)
-	if d := detail; d.Certificate.Owner == nil || d.Certificate.Owner.Name != "Edge" || !d.Renewal.Available || d.Renewal.NeedsApproval || !d.Renewal.CanGetKey || d.Renewal.Request != nil {
+	if d := detail; d.Certificate.Owner == nil || d.Certificate.Owner.Name != "Edge" || !d.Renewal.Available || d.Renewal.NeedsApproval || !d.Renewal.CanGetKey || d.Renewal.Request != nil ||
+		d.IssuedHere == nil || d.IssuedHere.Requester != r.Requester || *d.IssuedHere.Integration != *r.Integration {
 		t.Fatalf("got %+v", d)
 	}
 
