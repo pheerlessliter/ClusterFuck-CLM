@@ -116,12 +116,22 @@ function found(i: Integration) {
     .join("");
 }
 
+/** Which versions of its APIs are called. The name only helps to tell several apart. */
+function apis({ apis }: Kind) {
+  return apis.length === 1
+    ? `API ${apis[0]!.version}`
+    : `APIs: ${apis.map((a) => `${a.name} ${a.version}`).join(", ")}`;
+}
+
 function KindList({ kinds, onConnect }: { kinds?: Kind[]; onConnect: (k: Kind) => void }) {
   return (
     <ul className="rows">
       {kinds?.map((k) => (
         <li key={k.id}>
-          <strong>{k.name}</strong>
+          <strong>
+            {k.name}{" "}
+            {k.apis.length > 0 && <span className="apis">{apis(k)}</span>}
+          </strong>
           <small>{k.description}</small>
           <button type="button" onClick={() => onConnect(k)}>
             Connect

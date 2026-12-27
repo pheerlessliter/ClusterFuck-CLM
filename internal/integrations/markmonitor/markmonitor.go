@@ -18,10 +18,16 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const (
+	dnsVersion  = "v1"
+	authVersion = "v1"
+)
+
 var Kind = integrations.Kind{
 	ID:          "markmonitor",
 	Name:        "MarkMonitor DNS",
 	Category:    integrations.CategoryDNS,
+	APIs:        []integrations.API{{Name: "DNS", Version: dnsVersion}, {Name: "Sign-in", Version: authVersion}},
 	Description: "Reads which DNS zones MarkMonitor hosts, and which of them are not delegated. It never changes anything there.",
 	Permissions: []integrations.Permission{
 		{Name: "View DNS zones", Why: "Lists your zones. The user needs nothing else."},
@@ -79,7 +85,7 @@ func (c *Client) Zones(ctx context.Context) ([]integrations.Zone, error) {
 		Token string `json:"token"`
 	}
 	login := map[string]string{"username": c.username, "password": c.password}
-	if err := c.rest.Call(ctx, "POST", "/auth/v1/auth/authenticate", "application/json", login, &session); err != nil {
+	if err := c.rest.Call(ctx, "POST", "/auth/"+authVersion+"/auth/authenticate", "application/json", login, &session); err != nil {
 		return nil, err
 	}
 	if session.Token == "" {
@@ -96,7 +102,7 @@ func (c *Client) Zones(ctx context.Context) ([]integrations.Zone, error) {
 				TotalPages int `json:"totalPages"`
 			} `json:"page"`
 		}
-		if err := signedIn.Call(ctx, "GET", fmt.Sprintf("/dns/v1/zone?page=%d&size=%d", number, pageSize), "application/json", nil, &page); err != nil {
+		if err := signedIn.Call(ctx, "GET", fmt.Sprintf("/dns/%s/zone?page=%d&size=%d", dnsVersion, number, pageSize), "application/json", nil, &page); err != nil {
 			return nil, err
 		}
 		// Taking an unexpected answer for an empty one would remove every zone here.

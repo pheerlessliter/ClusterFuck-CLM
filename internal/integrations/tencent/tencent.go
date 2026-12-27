@@ -27,10 +27,13 @@ const (
 	china         = "China (cloud.tencent.com)"
 )
 
+const version = "2019-12-05"
+
 var Kind = integrations.Kind{
 	ID:          "tencent",
 	Name:        "Tencent Cloud SSL Certificates",
 	Category:    integrations.CategoryCloud,
+	APIs:        []integrations.API{{Name: "Tencent Cloud SSL", Version: version}},
 	Description: "Reads the certificates in one Tencent Cloud account, what uses them, such as CDN, EdgeOne or a load balancer, and renewals that are stuck. It never asks for private keys, and changes nothing in Tencent Cloud.",
 	Permissions: []integrations.Permission{
 		{Name: "ssl:DescribeCertificates", Why: "Lists the certificates and their renewals. Prefer this to the preset QcloudSSLReadOnlyAccess, which also covers the call that can return private keys."},
@@ -72,7 +75,7 @@ func New(base, id, key string) *Client {
 			Sign: func(r *http.Request, body []byte) {
 				// The action is in the fragment, which is never sent.
 				r.Header.Set("X-TC-Action", r.URL.Fragment)
-				r.Header.Set("X-TC-Version", "2019-12-05")
+				r.Header.Set("X-TC-Version", version)
 				r.Header.Set("X-TC-Language", "en-US")
 				sign(r, body, id, key, time.Now())
 			},

@@ -23,10 +23,19 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const (
+	apiVersion = "v2"
+	base       = "/cps/" + apiVersion
+	// enrollmentFormat is the version of what CPS says about an enrollment. The
+	// API gives each of its formats one, and this is the one that grows.
+	enrollmentFormat = "v11"
+)
+
 var Kind = integrations.Kind{
 	ID:          "akamai",
 	Name:        "Akamai",
 	Category:    integrations.CategoryEdge,
+	APIs:        []integrations.API{{Name: "CPS", Version: apiVersion}, {Name: "CPS enrollment format", Version: enrollmentFormat}},
 	Description: "Reads certificates on the production network and shows renewals that are stuck. Can also install renewed certificates from another CA.",
 	Permissions: []integrations.Permission{
 		{Name: "CPS: READ-ONLY", Why: "Reads certificates and the state of their renewals."},
@@ -141,7 +150,7 @@ type fingerprint struct {
 }
 
 func (c *Client) get(ctx context.Context, path, version string, out any) error {
-	return c.rest.Call(ctx, "GET", "/cps/v2"+path, "application/vnd.akamai.cps."+version+"+json", nil, out)
+	return c.rest.Call(ctx, "GET", base+path, "application/vnd.akamai.cps."+version+"+json", nil, out)
 }
 
 func (c *Client) Deployments(ctx context.Context, known func(string) (bool, error), save func(integrations.Deployment) error) (skipped int, err error) {
@@ -160,7 +169,7 @@ func (c *Client) contract(ctx context.Context, contract string, known func(strin
 	var enrollments struct {
 		Items []enrollment `json:"enrollments"`
 	}
-	if err := c.get(ctx, "/enrollments"+query, "enrollments.v11", &enrollments); err != nil {
+	if err := c.get(ctx, "/enrollments"+query, "enrollments."+enrollmentFormat, &enrollments); err != nil {
 		return 0, err
 	}
 	var actives struct {

@@ -24,6 +24,7 @@ var Kind = integrations.Kind{
 	ID:          "cloudflare",
 	Name:        "Cloudflare SSL/TLS",
 	Category:    integrations.CategoryEdge,
+	APIs:        []integrations.API{{Name: "Cloudflare", Version: version}},
 	Description: "Reads edge certificates in every zone and shows renewals that are stuck. Works for partial zones too, with their DNS elsewhere. It changes nothing in Cloudflare.",
 	Permissions: []integrations.Permission{
 		{Name: "Zone: Zone: Read", Why: "Lists your zones."},
@@ -37,7 +38,10 @@ var Kind = integrations.Kind{
 	},
 }
 
-const api = "https://api.cloudflare.com/client/v4"
+const (
+	version = "v4"
+	api     = "https://api.cloudflare.com/client/" + version
+)
 
 type Client struct{ rest *rest.Client }
 

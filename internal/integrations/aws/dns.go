@@ -3,15 +3,23 @@ package aws
 import (
 	"maps"
 
+	"github.com/aws/aws-sdk-go-v2/service/organizations"
+	"github.com/aws/aws-sdk-go-v2/service/route53"
+	"github.com/aws/aws-sdk-go-v2/service/sts"
+
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations"
 )
 
 // DNSKind is Route 53 by itself, for zones in other accounts than the
 // certificates, or behind credentials that may do less. Kind can read zones too.
 var DNSKind = integrations.Kind{
-	ID:          "route53",
-	Name:        "Amazon Route 53",
-	Category:    integrations.CategoryDNS,
+	ID:       "route53",
+	Name:     "Amazon Route 53",
+	Category: integrations.CategoryDNS,
+	APIs: []integrations.API{
+		{Name: "Route 53", Version: route53.ServiceAPIVersion},
+		{Name: "Organizations", Version: organizations.ServiceAPIVersion}, {Name: "STS", Version: sts.ServiceAPIVersion},
+	},
 	Description: "Reads which DNS zones Route 53 hosts, and in which account, so that each domain shows where its records live. Covers one account or a whole organization. It can prove to a CA that a domain is yours, once you turn that on.",
 	Permissions: []integrations.Permission{
 		{Name: "route53:ListHostedZones, route53:GetHostedZone", Why: "Lists your zones and their nameservers."},

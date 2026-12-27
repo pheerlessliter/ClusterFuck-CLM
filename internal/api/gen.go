@@ -1286,6 +1286,17 @@ type Integration struct {
 	Syncing     bool         `json:"syncing"`
 }
 
+// IntegrationAPI defines model for IntegrationAPI.
+type IntegrationAPI struct {
+	// Name Example: Certificate Manager
+	Name string `json:"name"`
+
+	// Version As its owner writes it, so it can also be a date
+	//
+	// Example: v1
+	Version string `json:"version"`
+}
+
 // IntegrationField defines model for IntegrationField.
 type IntegrationField struct {
 	Help  string `json:"help"`
@@ -1305,6 +1316,9 @@ type IntegrationField struct {
 type IntegrationKind struct {
 	// Alerts True if it sends alerts, instead of bringing anything in
 	Alerts bool `json:"alerts"`
+
+	// Apis The APIs of the system that this server calls, and in which version. Empty if the system gives them none
+	Apis []IntegrationAPI `json:"apis"`
 
 	// Category What part it plays. `edge` sits between the outside world and the servers, such as a CDN or a firewall. `cloud` is the certificate store of a cloud
 	Category IntegrationKindCategory `json:"category"`

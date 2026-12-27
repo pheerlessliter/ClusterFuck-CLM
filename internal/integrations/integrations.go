@@ -30,6 +30,10 @@ type Permission struct {
 	When string // if set, it is only needed then
 }
 
+// API is an interface of a system that this server calls. Version must come
+// from the constant that the calls themselves use, so that it is always true.
+type API struct{ Name, Version string }
+
 // Category is the part that a system plays, to find it among many others.
 type Category string
 
@@ -52,6 +56,8 @@ type Kind struct {
 	// Permissions is what the credentials must be allowed to do, by the names
 	// that the system itself uses, so that a person can set them up from it.
 	Permissions []Permission
+	// APIs are the ones it calls. Empty if the system gives them no version.
+	APIs []API
 	// Alerts means that Connect returns a Notifier.
 	Alerts bool
 	// Rare is the least default time between syncs, for a system that changes

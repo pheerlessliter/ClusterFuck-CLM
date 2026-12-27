@@ -95,7 +95,8 @@ and `data`, which holds the master key.
 | Amazon Route 53 | Which DNS zones it hosts, in one account or a whole organization |
 | Cloudflare DNS, IBM NS1 Connect, MarkMonitor DNS | Which DNS zones it hosts |
 
-An admin connects a system on the Integrations page. The form lists the
+An admin connects a system on the Integrations page. Beside each name is the version
+of the API that this server calls, if the system gives it one. The form lists the
 permissions that each one needs, and sets how often it syncs: anything from every 5
 minutes to every 30 days, or the default of every hour (every 6 hours for Certificate Transparency). Between syncs, a stuck renewal
 or a new certificate there does not show here, so keep the platforms that serve your

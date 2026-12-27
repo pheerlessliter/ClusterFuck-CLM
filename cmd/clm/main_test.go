@@ -19,5 +19,14 @@ func TestKinds(t *testing.T) {
 		if !api.IntegrationKindCategory(k.Category).Valid() || k.Alerts != (k.Category == integrations.CategoryAlerts) {
 			t.Errorf("%s has the category %q", k.ID, k.Category)
 		}
+		// These have no version to show. Another one should say which it uses.
+		if unversioned := k.Alerts || k.ID == "paloalto"; unversioned != (len(k.APIs) == 0) {
+			t.Errorf("%s has the APIs %v", k.ID, k.APIs)
+		}
+		for _, a := range k.APIs {
+			if a.Name == "" || a.Version == "" {
+				t.Errorf("%s has an API without a name or version: %v", k.ID, a)
+			}
+		}
 	}
 }

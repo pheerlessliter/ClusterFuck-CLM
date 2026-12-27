@@ -23,10 +23,13 @@ import (
 	"github.com/pheerlessliter/clusterfuck-clm/internal/integrations/rest"
 )
 
+const version = "v1"
+
 var Kind = integrations.Kind{
 	ID:          "ctlogs",
 	Name:        "Certificate Transparency",
 	Category:    integrations.CategoryMonitoring,
+	APIs:        []integrations.API{{Name: "Cert Spotter", Version: version}},
 	Description: "Finds every public certificate that any CA issued for your domains, from the public logs. It searches them with Cert Spotter by SSLMate, which gets to see the domains you list.",
 	Permissions: []integrations.Permission{
 		{Name: "None", Why: "The logs are public, so this works without an account."},
@@ -41,7 +44,7 @@ var Kind = integrations.Kind{
 		if err != nil {
 			return nil, err
 		}
-		return New("https://api.certspotter.com/v1", s["api_key"], domains), nil
+		return New("https://api.certspotter.com/"+version, s["api_key"], domains), nil
 	},
 }
 
