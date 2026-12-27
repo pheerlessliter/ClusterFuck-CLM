@@ -5,6 +5,7 @@ import { api, atLeast, call, queryClient, type Schemas } from "./api";
 import { CertificateFindings } from "./insights";
 import { OpenReplacements, ReplaceDialog } from "./replacements";
 import { OpenRequests, Renewal, RequestDialog, useIssuers } from "./requests";
+import { CertificateMap } from "./map";
 import { useMe } from "./session";
 import { Dialog, ErrorNote, formatDate, formatTime, fromNow, Life, Pager, SearchBox } from "./ui";
 
@@ -437,11 +438,7 @@ export function CertificatePage() {
     );
   }
   const { certificate: c, sightings, sameNames } = detail.data;
-  const now = sightings.filter((s) => s.current && s.location && s.inUse);
-  const stored = sightings.filter((s) => s.current && s.location && !s.inUse);
   const before = sightings.filter((s) => !s.current && s.location);
-  const imported = sightings.find((s) => s.source === "import");
-  const reported = sightings.filter((s) => s.integration && !s.deploymentId);
   const download = `data:application/x-pem-file,${encodeURIComponent(detail.data.pem)}`;
   return (
     <main>
@@ -469,61 +466,44 @@ export function CertificatePage() {
 
       <CertificateFindings items={detail.data.findings} />
 
+      <CertificateMap detail={detail.data} />
+
       <div className="columns">
-        <section>
-          <h2>Where it is served</h2>
-          {now.length === 0 && (
-            <p className="empty">
-              Not seen anywhere right now. <Link to="/locations">Add the hostname</Link> that uses it to track it.
-            </p>
-          )}
-          <SightingList items={now} />
-          {stored.length > 0 && (
-            <>
-              <h3>Stored but not used</h3>
-              <SightingList items={stored} />
-            </>
-          )}
-          {before.length > 0 && (
-            <>
-              <h3>Seen before</h3>
-              <SightingList items={before} />
-            </>
-          )}
-          {reported.map((s) => (
-            <p key={s.integration} className="muted">
-              {s.source === "log"
-                ? `Found in the public logs by ${s.integration}, first on ${formatDate(s.firstSeen)}`
-                : `Listed in ${s.integration}, last seen there ${fromNow(s.lastSeen)}`}
-            </p>
-          ))}
-          {imported && <p className="muted">Imported {formatTime(imported.firstSeen)}</p>}
-          {sameNames.length > 0 && (
-            <>
-              <h2>Others for the same names</h2>
-              <ul className="rows">
-                {sameNames.map((o) => (
-                  <li key={o.id}>
-                    <strong>
-                      <Link to={`/certificates/${o.id}`}>
-                        {[o.keyType || "Key type not known", o.issuer].filter(Boolean).join(", ")}
-                      </Link>
-                    </strong>
-                    <small>
-                      <span className={`status ${o.status}`}>{statusLabel[o.status]}</span>, {o.status === "expired" ? "ended" : "ends"}{" "}
-                      {formatDate(o.notAfter)}
-                    </small>
-                    <small>
-                      {o.locationCount
-                        ? `Seen live by ${o.sources.filter((s) => s.live).map(sourceName).join(", ")}`
-                        : "Not seen live"}
-                    </small>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+        {before.length + sameNames.length > 0 && (
+          <section>
+            {before.length > 0 && (
+              <>
+                <h2>Seen before</h2>
+                <SightingList items={before} />
+              </>
+            )}
+            {sameNames.length > 0 && (
+              <>
+                <h2>Others for the same names</h2>
+                <ul className="rows">
+                  {sameNames.map((o) => (
+                    <li key={o.id}>
+                      <strong>
+                        <Link to={`/certificates/${o.id}`}>
+                          {[o.keyType || "Key type not known", o.issuer].filter(Boolean).join(", ")}
+                        </Link>
+                      </strong>
+                      <small>
+                        <span className={`status ${o.status}`}>{statusLabel[o.status]}</span>, {o.status === "expired" ? "ended" : "ends"}{" "}
+                        {formatDate(o.notAfter)}
+                      </small>
+                      <small>
+                        {o.locationCount
+                          ? `Seen live by ${o.sources.filter((s) => s.live).map(sourceName).join(", ")}`
+                          : "Not seen live"}
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </section>
+        )}
         <section>
           {c.reported && c.serial ? (
             <p className="empty">

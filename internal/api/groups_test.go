@@ -159,6 +159,40 @@ func TestCertificateGroups(t *testing.T) {
 		t.Errorf("got %+v", detail.SameNames)
 	}
 
+	// What came after it, and where that has not arrived. Twins do not replace one another.
+	served(old, "late.shop.example", nil)
+	exec(`UPDATE locations SET problem = 'The certificate has expired' WHERE host = 'late.shop.example'`)
+	exec(`UPDATE deployments SET renewal_state = 'failed' WHERE id = ANY($1)`, []uuid.UUID{deployment, unused})
+	open := func(id uuid.UUID) (d api.CertificateDetail) {
+		t.Helper()
+		admin.want(200, "GET", "/certificates/"+id.String(), nil, &d)
+		return d
+	}
+	if d := open(old); d.Newer == nil || d.Newer.Id != ecdsa || len(d.OlderServed) != 0 || d.IssuedHere != nil {
+		t.Errorf("got %+v and %+v", d.Newer, d.OlderServed)
+	}
+	if d := open(rsa); d.Newer != nil || len(d.OlderServed) != 0 || d.Sightings[0].Problem != nil || d.Sightings[1].Problem != nil {
+		t.Errorf("got %+v, %+v and %+v", d.Newer, d.OlderServed, d.Sightings)
+	}
+	d := open(ecdsa)
+	if d.Newer != nil || len(d.OlderServed) != 1 || d.OlderServed[0].Certificate.Id != old || *d.OlderServed[0].Sighting.Location != "late.shop.example:443" ||
+		*d.OlderServed[0].Sighting.Problem != "The certificate has expired" {
+		t.Errorf("got %+v and %+v", d.Newer, d.OlderServed)
+	}
+	stuck := 0
+	for _, s := range d.Sightings {
+		if s.Problem != nil {
+			stuck++
+			if *s.Problem != "The renewal failed" || s.Place != "Zone" || *s.DeploymentId != deployment {
+				t.Errorf("got %+v", s)
+			}
+		}
+	}
+	if stuck != 1 {
+		t.Errorf("%d of %+v have a problem", stuck, d.Sightings)
+	}
+	exec(`DELETE FROM locations WHERE host = 'late.shop.example'`)
+
 	// A revoked certificate can be left out, but not while something serves it.
 	// With its successor revoked, the old one is no longer replaced.
 	exec(`UPDATE certificates SET revoked_at = now() WHERE id = ANY($1)`, []uuid.UUID{ecdsa, rsa, loneA})

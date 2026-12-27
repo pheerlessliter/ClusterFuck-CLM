@@ -848,10 +848,23 @@ type CertificateDetail struct {
 	Certificate Certificate `json:"certificate"`
 
 	// Findings What `/insights` has against it. Always empty for a certificate that is not counted there
-	Findings  []CertificateFinding `json:"findings"`
-	Pem       string               `json:"pem"`
-	Renewal   CertificateRenewal   `json:"renewal"`
-	RevokedAt *time.Time           `json:"revokedAt"`
+	Findings []CertificateFinding `json:"findings"`
+
+	// IssuedHere The request that it came from. Null if it was made elsewhere
+	IssuedHere *struct {
+		// Integration The CA integration that was asked. Null once it is removed
+		Integration *string `json:"integration"`
+		Requester   string  `json:"requester"`
+	} `json:"issuedHere"`
+
+	// Newer The latest certificate that is meant to take its place, for exactly the same names and with the same kind of key. Null if this is the latest
+	Newer *LocationCertificate `json:"newer"`
+
+	// OlderServed Where a certificate that this one is meant to replace is still served. Empty if this one is expired or revoked
+	OlderServed []OlderSighting    `json:"olderServed"`
+	Pem         string             `json:"pem"`
+	Renewal     CertificateRenewal `json:"renewal"`
+	RevokedAt   *time.Time         `json:"revokedAt"`
 
 	// SameNames Other certificates for exactly the same names, in the order of a group
 	SameNames          []Certificate `json:"sameNames"`
@@ -1482,6 +1495,12 @@ type NewScanner struct {
 	Token string `json:"token"`
 }
 
+// OlderSighting defines model for OlderSighting.
+type OlderSighting struct {
+	Certificate LocationCertificate `json:"certificate"`
+	Sighting    Sighting            `json:"sighting"`
+}
+
 // Profile defines model for Profile.
 type Profile struct {
 	Fields []ProfileField `json:"fields"`
@@ -1840,6 +1859,12 @@ type Sighting struct {
 	// Example: www.example.com:443
 	Location   *string             `json:"location"`
 	LocationId *openapi_types.UUID `json:"locationId"`
+
+	// Place Where on the platform the deployment is, such as an account. Empty for other locations
+	Place string `json:"place"`
+
+	// Problem What is wrong at the location now, such as a failed check or a stuck renewal. Null if nothing is, or if it is not seen there now
+	Problem *string `json:"problem"`
 
 	// Scanner Name of the scanner that found it. The location is then an address
 	Scanner *string `json:"scanner"`
